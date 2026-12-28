@@ -12,6 +12,7 @@ off it is.
 - `Dockerfile`, `compose.yaml` and `Caddyfile` run it in Docker, with HTTPS as an option.
   `stateside-time-status.service` passes the host's chrony status to the container.
 - `SETUP.md` is the Raspberry Pi guide.
+- `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
 - `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
 
 ## Try it
