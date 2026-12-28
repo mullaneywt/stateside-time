@@ -9,6 +9,8 @@ off it is.
 - `server.py` serves the page and the time from a machine with a good clock, such as a
   Raspberry Pi with a GPS receiver. It needs only Python 3.
 - `stateside-time.service` runs the server under systemd.
+- `Dockerfile`, `compose.yaml` and `Caddyfile` run it in Docker, with HTTPS as an option.
+  `stateside-time-status.service` passes the host's chrony status to the container.
 - `SETUP.md` is the Raspberry Pi guide.
 - `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
 
@@ -21,7 +23,8 @@ server, the page takes its time from Cloudflare instead.
 
 ## Status
 
-- Tested on a Windows PC only. Not yet run on a real Pi with GPS; the systemd unit is untested.
+- Tested on a Windows PC only. Not yet run on a real Pi with GPS; the systemd units and
+  the Docker files are untested.
 - The server has no login and no encryption. Keep it on your home network.
 - `index.html` still contains a block marked `TESTING ONLY` that simulates a wrong
   device clock. Delete it before real use.

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Serves the Stateside Time page and this machine's clock. Standard library only.
 
-    python3 server.py [--port 8080] [--bind 0.0.0.0]
+    python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
+
+In a container, chrony stays on the host. Something there writes the output of
+`chronyc -n -c tracking` to a file every few seconds, and --status-file reads it.
 
 The clock is only as good as the system clock, so keep that disciplined with
 chrony (or ntpd / systemd-timesyncd) using your GPS or NTP source.
@@ -14,6 +17,7 @@ import hashlib
 import json
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -42,7 +46,8 @@ def page():
         scripts = " ".join(
             "'sha256-" + base64.b64encode(hashlib.sha256(code).digest()).decode() + "'"
             for code in re.findall(rb"<script>(.*?)</script>", data, re.S))
-        policy = (f"default-src 'none'; script-src {scripts or "'none'"}; style-src 'unsafe-inline'; img-src data:; "
+        scripts = scripts or "'none'"
+        policy = (f"default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; img-src data:; "
                   "connect-src 'self' https://www.cloudflare.com; base-uri 'none'; form-action 'none'; "
                   "frame-ancestors 'none'")
         _page = (stamp, data, policy)
@@ -75,8 +80,21 @@ def parse_chrony(line, now):
     }
 
 
+STATUS_FILE = None  # set by --status-file
+
+
 def clock_status():
     """synced is True, False, or None when this machine can't tell."""
+    if STATUS_FILE:
+        # Written on the host. If the writer stops, the file goes stale and we stop trusting it.
+        try:
+            now = time.time()
+            if abs(now - STATUS_FILE.stat().st_mtime) <= STATUS_MAX_AGE:
+                with STATUS_FILE.open(encoding="utf-8", errors="replace") as f:
+                    return parse_chrony(f.read(2000).strip(), now)
+        except (OSError, IndexError, ValueError):
+            pass
+        return dict(UNKNOWN)
     if shutil.which("chronyc"):
         # -n: no reverse DNS lookup, which can hang on a network with no internet
         line = run("chronyc", "-n", "-c", "tracking")
@@ -205,10 +223,23 @@ def watch_clock():
 
 
 def main():
+    global STATUS_FILE, MAX_PER_CLIENT
     ap = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
+    ap.add_argument("--status-file", type=Path, metavar="PATH",
+                    help="read the clock status from this file (the output of `chronyc -n -c tracking`) "
+                         "instead of running chronyc here")
+    ap.add_argument("--per-client", type=int, default=MAX_PER_CLIENT, metavar="N",
+                    help=f"most connections from one address (default {MAX_PER_CLIENT}); raise it behind a proxy, "
+                         "where every visitor arrives from the proxy's address")
     args = ap.parse_args()
+    MAX_PER_CLIENT = max(1, args.per_client)
+    STATUS_FILE = args.status_file
+
+    def stop(*_):  # `docker stop` and systemd send SIGTERM; as process 1 in a container it is otherwise ignored
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
     Handler.status = (clock_status(), time.monotonic())
     threading.Thread(target=watch_clock, daemon=True).start()
     server = Server((args.bind, args.port), Handler)

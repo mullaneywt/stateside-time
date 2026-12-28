@@ -91,3 +91,52 @@ The server reports "not synchronized" when chrony has no source, or when its
 last update is more than about ten minutes old (longer for slow-polling
 sources). Check `chronyc sources`: a GPS antenna or network cable is the usual
 cause.
+
+## Running it in Docker instead
+
+This replaces step 2 above. Step 1 stays the same: chrony runs on the Pi itself, not in
+the container, because a container shares the Pi's clock but shouldn't be allowed to set it.
+
+    sudo apt install docker.io docker-compose-v2      # if Docker isn't installed yet
+    git clone https://github.com/mullaneywt/stateside-time.git
+    cd stateside-time
+
+**1. Let the container see chrony's status.** A small service on the Pi writes it to
+`/run/stateside-time/tracking` every 10 seconds, and the container reads that file.
+
+    sudo cp stateside-time-status.service /etc/systemd/system/
+    sudo systemctl enable --now stateside-time-status
+    cat /run/stateside-time/tracking        # one line of numbers, refreshed every 10 s
+
+Without this the page still shows the right time, but says it can't confirm that the
+clock is synchronized. The same happens if the file stops being refreshed for 45 seconds.
+
+**2. Start it.**
+
+    sudo docker compose up -d --build
+    sudo docker compose ps                  # should say "healthy" after half a minute
+
+The page is at `http://<pi address>:8080`. Set `time-source` to `local` in `index.html`
+before building, as described above. After changing `index.html` or `server.py`, run the
+`up -d --build` line again.
+
+### HTTPS (optional)
+
+A second container, Caddy, can sit in front and offer the page over HTTPS on port 443.
+Port 8080 keeps working as before.
+
+    SITE_ADDRESS=timepi.local sudo -E docker compose --profile https up -d --build
+
+Use the name people will type in the browser. On a home network Caddy signs its own
+certificate, so each device shows a warning until it trusts Caddy's root certificate.
+Copy it out and install it on each device as a trusted root:
+
+    sudo docker compose cp https:/data/caddy/pki/authorities/local/root.crt caddy-root.crt
+
+With a real domain name reachable from the internet, delete the `tls internal` line in
+`Caddyfile` and Caddy gets a public certificate by itself. Putting the page on the
+internet is a bigger step than HTTPS alone: read "Keeping it private" first.
+
+HTTPS adds a hop between the browser and the clock. The page measures and removes the
+delay either way, but expect its "read to within" figure to be a little larger than on
+port 8080.

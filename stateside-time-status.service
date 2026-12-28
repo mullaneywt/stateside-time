@@ -1,0 +1,33 @@
+# For the Docker setup only. Runs on the host and hands chrony's status to the
+# container through a file, so the container needs no access to chrony itself.
+[Unit]
+Description=Write chrony's status for the Stateside Time container
+After=chrony.service chronyd.service
+
+[Service]
+# If chronyc fails, the file is left alone, goes stale, and the page says it can't confirm the clock.
+ExecStart=/bin/sh -c 'while :; do chronyc -n -c tracking > /run/stateside-time/tracking.new && mv /run/stateside-time/tracking.new /run/stateside-time/tracking; sleep 10; done'
+Restart=always
+RestartSec=5
+RuntimeDirectory=stateside-time
+RuntimeDirectoryMode=0755
+# Keep the folder across restarts: the container holds on to the one it was started with.
+RuntimeDirectoryPreserve=yes
+UMask=0022
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryMax=32M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

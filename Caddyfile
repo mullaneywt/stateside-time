@@ -1,0 +1,10 @@
+# HTTPS front end for Stateside Time (used with: docker compose --profile https up -d)
+{$SITE_ADDRESS:localhost} {
+	# "internal" makes Caddy its own certificate authority, which suits a home network:
+	# no internet or domain name needed, but each device warns until it trusts Caddy's
+	# root certificate (see SETUP.md). With a real domain name that the internet can
+	# reach, delete this line and Caddy fetches a public certificate by itself.
+	tls internal
+
+	reverse_proxy stateside-time:8080
+}
