@@ -34,6 +34,25 @@ The owner keeps:
   (not squash, so the two branches stay in step).
 - Never bypass the local `pre-push` guard (`--no-verify`) or the branch rules.
 
+## Readable code (standing rule from the owner)
+
+"As reasonable, make all code/html readable by human maintainers. Provide adequate
+commentary so a maintainer can understand what's going on. Keep class, variable,
+function, and method names meaningful to a human maintainer."
+
+In practice:
+
+- Names say what the thing is: `trueTimeMinusTicker`, not `base`; `makeElement`, not `el`.
+  No one-letter names outside tiny loops and plain x/y/z geometry.
+- Every file starts with what it is and how it is laid out. Every section and every
+  function that isn't obvious gets a comment saying why and how, not restating the line.
+- HTML: each region is introduced by a comment; ids and classes are full words
+  (`check-verdict`, `daylight-row`).
+- Embedded data and minified third-party libraries are labelled where they sit and are
+  not rewritten. Their short keys (`tz`, `co`, `H`) are explained beside them.
+- The saved-list format in the browser (`name`, `region`, `tz`, `lat`, `lon`, `city`,
+  `abbr`) keeps its keys: renaming them would lose people's saved places.
+
 ## Rules for the code
 
 - `index.html` is the whole page: one file, no build step, nothing fetched at run time
@@ -60,6 +79,8 @@ The owner keeps:
 - `index.html` has very long lines (embedded map data, libraries and an image). Don't
   read it whole. Search for the exact text, then replace it with a script that checks
   the text occurs exactly once.
+- The page's own script begins with a numbered table of contents; keep it in step when
+  adding or moving a section.
 - After editing the page, extract the last `<script>` and run `node --check` on it.
 - Run locally: `python server.py --port 8124 --bind 127.0.0.1` (the `stateside-time-local`
   entry in `.claude/launch.json`), and check in a browser at desktop and phone width,
