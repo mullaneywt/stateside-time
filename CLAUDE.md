@@ -1,0 +1,78 @@
+# Stateside Time: working notes for Claude
+
+A page that shows the exact time (local and UTC, a U.S. time zone map, a world globe
+with the user's own cities), and a small server that gives it the time from a machine
+with a good clock, normally a Raspberry Pi with a GPS receiver.
+
+## Who is responsible for what
+
+Claude is responsible for:
+
+- **Security** of the project. Find and fix problems without being asked.
+- **The codebase**: design, functionality, logic, UI/UX, accessibility.
+- **Operational bugs and UI issues**: find and fix them.
+- **The repository and the Docker build**: keep the build and scans passing.
+- **GitHub settings**: evaluate them against best practice and prepare what the owner
+  needs to apply.
+- **Docs and credits**: keep `README.md`, `SETUP.md`, `SECURITY.md` and
+  `THIRD-PARTY.txt` true as things change.
+- **Honest reporting**: test before calling something done, and say what was not tested.
+
+The owner keeps:
+
+- **`main`**. It is restricted: Claude never pushes to it or merges into it, by any
+  route. Only the owner can lift this, in their own words in chat.
+- **Publishing** to PyPI, Docker Hub or any other registry. Not until the owner raises it.
+- **GitHub account and repository settings**, and anything on the real Pi: the owner
+  applies or approves them.
+- Any choice that needs a human decision.
+
+## Branches
+
+- Work on `dev`. Push to it freely when no human interaction or decision is needed.
+- When `dev` is ready, tell the owner. They merge it into `main` with a merge commit
+  (not squash, so the two branches stay in step).
+- Never bypass the local `pre-push` guard (`--no-verify`) or the branch rules.
+
+## Rules for the code
+
+- `index.html` is the whole page: one file, no build step, nothing fetched at run time
+  except the time. It must work offline on a Pi.
+- `server.py` uses only Python's standard library and must run on Python 3.11
+  (Raspberry Pi OS). Keep it in Python; the owner doesn't work in Go.
+- chrony runs on the host, never in the container. The container reads the status file
+  written by `stateside-time-status.service`.
+- The web server's port must stay the user's choice (`--port`, `HTTP_PORT`,
+  `HTTPS_PORT`, `HTTP_REDIRECT_PORT`).
+- HTTPS is optional, through the Caddy container. Plain HTTP must keep working.
+- The page is an original design. Don't copy another site's name, branding, art or text.
+- All time zone math goes through `Intl.DateTimeFormat` with IANA zone names, so each
+  country's own summer-time rules apply. Never hard-code offsets or changeover dates.
+- Anything embedded from elsewhere needs its licence recorded in `THIRD-PARTY.txt`.
+  Downloading something new needs the owner's go-ahead first.
+- The block in `index.html` between the `TESTING ONLY` markers simulates a wrong device
+  clock. It stays until the owner says it's time for production.
+- The server has no login and no encryption of its own, by design. It is for a trusted
+  network. Don't add features that assume it is safe on the open internet.
+
+## Editing and testing
+
+- `index.html` has very long lines (embedded map data, libraries and an image). Don't
+  read it whole. Search for the exact text, then replace it with a script that checks
+  the text occurs exactly once.
+- After editing the page, extract the last `<script>` and run `node --check` on it.
+- Run locally: `python server.py --port 8124 --bind 127.0.0.1` (the `stateside-time-local`
+  entry in `.claude/launch.json`), and check in a browser at desktop and phone width,
+  light and dark.
+- Docker is not installed on the owner's PC. The GitHub Actions workflow
+  (`.github/workflows/build.yml`) is how the containers get tested: after pushing to
+  `dev`, wait for "Build and test" and "Code scanning" and fix what fails.
+- Build actions and base images are pinned to exact versions. Dependabot proposes
+  updates against `dev`.
+
+## Not yet tested
+
+- Nothing has run on a real Pi with GPS: the server, both systemd units, the Docker
+  setup, `tools/pi-check.sh`.
+- The timing jitter added by the HTTPS front end has not been measured.
+- No sleep/wake test on a real phone.
