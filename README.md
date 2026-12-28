@@ -1,0 +1,28 @@
+# Stateside Time
+
+A single web page that shows the exact time: your local time and UTC side by side,
+every U.S. time zone on a map, and a World Time page with a globe and your own list
+of cities. It checks your device's clock against a time server and tells you how far
+off it is.
+
+- `index.html` is the whole page. It has no build step and works offline once loaded.
+- `server.py` serves the page and the time from a machine with a good clock, such as a
+  Raspberry Pi with a GPS receiver. It needs only Python 3.
+- `stateside-time.service` runs the server under systemd.
+- `SETUP.md` is the Raspberry Pi guide.
+- `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
+
+## Try it
+
+    python server.py --port 8080 --bind 127.0.0.1
+
+Then open http://127.0.0.1:8080. Opened straight from disk, or from any other web
+server, the page takes its time from Cloudflare instead.
+
+## Status
+
+- Tested on a Windows PC only. Not yet run on a real Pi with GPS; the systemd unit is untested.
+- The server has no login and no encryption. Keep it on your home network.
+- `index.html` still contains a block marked `TESTING ONLY` that simulates a wrong
+  device clock. Delete it before real use.
+- On the Pi, set `time-source` to `local` in `index.html` (see `SETUP.md`).

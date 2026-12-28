@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stateside-time-local",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "server.py",
+        "--port",
+        "8124",
+        "--bind",
+        "127.0.0.1"
+      ],
+      "port": 8124
+    }
+  ]
+}
