@@ -1,0 +1,2 @@
+# The Pi needs Unix line endings whatever machine the files were edited on.
+* text=auto eol=lf

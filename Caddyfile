@@ -1,5 +1,5 @@
 # HTTPS front end for Stateside Time (used with: docker compose --profile https up -d)
-{$SITE_ADDRESS:localhost} {
+{$SITE_ADDRESS:localhost}:{$HTTPS_PORT:443} {
 	# "internal" makes Caddy its own certificate authority, which suits a home network:
 	# no internet or domain name needed, but each device warns until it trusts Caddy's
 	# root certificate (see SETUP.md). With a real domain name that the internet can

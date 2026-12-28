@@ -1,0 +1,33 @@
+name: Something is wrong
+description: The time, the map, the globe, the search or the server misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the message under the clocks ("Your device clock is…") if it's about the time.
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How is it running?
+      options:
+        - Docker (plain HTTP)
+        - Docker with the HTTPS front end
+        - server.py directly or under systemd
+        - index.html opened from disk or another web server
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Browser and device
+      placeholder: Firefox 140 on Android, Safari on an iPad…
+  - type: textarea
+    id: clock
+    attributes:
+      label: For time problems, what does the server say?
+      description: The output of http://<address>:8080/api/time, and of `chronyc tracking` on the host if you can.
+      render: text

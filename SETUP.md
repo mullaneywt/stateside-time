@@ -116,14 +116,17 @@ clock is synchronized. The same happens if the file stops being refreshed for 45
     sudo docker compose up -d --build
     sudo docker compose ps                  # should say "healthy" after half a minute
 
-The page is at `http://<pi address>:8080`. Set `time-source` to `local` in `index.html`
+The page is at `http://<pi address>:8080`. For a different port, put `HTTP_PORT=9000` (or
+any free port) in a file named `.env` beside `compose.yaml`; `.env.example` lists the
+settings. Set `time-source` to `local` in `index.html`
 before building, as described above. After changing `index.html` or `server.py`, run the
 `up -d --build` line again.
 
 ### HTTPS (optional)
 
 A second container, Caddy, can sit in front and offer the page over HTTPS on port 443.
-Port 8080 keeps working as before.
+Port 8080 keeps working as before. `HTTPS_PORT` and `HTTP_REDIRECT_PORT` in `.env` move
+it off ports 443 and 80.
 
     SITE_ADDRESS=timepi.local sudo -E docker compose --profile https up -d --build
 

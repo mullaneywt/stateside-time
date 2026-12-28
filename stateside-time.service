@@ -3,6 +3,8 @@ Description=Stateside Time
 After=network.target chrony.service
 
 [Service]
+# Any free port works. For one below 1024 (such as 80), also change the two
+# capability lines further down as their comment says.
 ExecStart=/usr/bin/python3 /opt/stateside-time/server.py --port 8080
 Restart=always
 RestartSec=3
@@ -15,6 +17,9 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+# For a port below 1024, replace the next line with these two:
+#   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+#   AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes

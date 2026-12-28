@@ -1,0 +1,25 @@
+# Security
+
+## Reporting a problem
+
+Please report it privately: on the repository's **Security** tab choose
+**Report a vulnerability**
+(https://github.com/mullaneywt/stateside-time/security/advisories/new).
+Don't open a public issue for something that could be misused. This is a small
+project with one maintainer, so expect a reply within about a week.
+
+Only the latest commit on `main` is supported.
+
+## What is and isn't a vulnerability here
+
+By design the server has **no login and no encryption of its own**, and is meant for a
+network you trust (see "Keeping it private" in `SETUP.md`). Anyone who can reach it can
+read the page and the time. That is not a vulnerability.
+
+These are:
+
+- making the server read or serve anything other than `index.html` and `/api/time`
+- crashing it, hanging it, or tying it up from a single client
+- getting the page to run script or show content that didn't come from `index.html`
+- making the page show a wrong time while saying it is right
+- escaping the container, or anything the container can do to the host
