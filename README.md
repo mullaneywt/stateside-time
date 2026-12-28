@@ -26,3 +26,8 @@ server, the page takes its time from Cloudflare instead.
 - `index.html` still contains a block marked `TESTING ONLY` that simulates a wrong
   device clock. Delete it before real use.
 - On the Pi, set `time-source` to `local` in `index.html` (see `SETUP.md`).
+
+## Licence
+
+MIT; see `LICENSE`. The map data and libraries embedded in `index.html` keep their own
+terms, listed in `THIRD-PARTY.txt`.
