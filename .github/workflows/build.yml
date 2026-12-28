@@ -52,7 +52,9 @@ jobs:
       - name: Check the compose file
         run: docker compose --profile https config --quiet
       - name: Check the Caddyfile
-        run: docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "$(awk '/image: caddy/ {print $2}' compose.yaml)" caddy validate --config /etc/caddy/Caddyfile
+        run: |
+          image=$(awk '/image: caddy/ {print $2}' compose.yaml)   # the same pinned image compose uses
+          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "$image" caddy validate --config /etc/caddy/Caddyfile
       - name: Build and start
         run: |
           sudo mkdir -p /run/stateside-time
