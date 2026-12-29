@@ -1987,6 +1987,14 @@ function drawSkyPlot(satellites) {
   plot.setAttribute('aria-label', `Plot of the sky showing ${placed.length} satellite${placed.length === 1 ? '' : 's'}, ${usedCount} used for the fix. The table below lists them.`);
 }
 
+/** A satellite's signal strength in words as well as dB-Hz, because the figure alone means
+    little: under open sky most are about 35 to 50, and indoors about 15 to 30. */
+function describeSignal(signal) {
+  if (!signal) return 'Not heard'; // gpsd gives 0 for a satellite it expects but can't hear
+  const strength = signal >= 40 ? 'strong' : signal >= 30 ? 'fair' : signal >= 20 ? 'weak' : 'very weak';
+  return `${Math.round(signal)} dB-Hz, ${strength}`;
+}
+
 /** Shows the GPS part: the facts, the sky plot and the satellite table. */
 function showGpsDetails(gps) {
   byId('gps-missing-note').hidden = gps !== null;
@@ -2031,7 +2039,7 @@ function showGpsDetails(gps) {
     satellite.used ? 'Yes' : 'No',
     satellite.elevation === null ? NO_VALUE : `${Math.round(satellite.elevation)}°`,
     satellite.azimuth === null ? NO_VALUE : `${Math.round(satellite.azimuth)}°`,
-    !satellite.signal ? 'None' : `${Math.round(satellite.signal)} dB-Hz`,
+    describeSignal(satellite.signal),
   ]));
 }
 

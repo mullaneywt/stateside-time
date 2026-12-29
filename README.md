@@ -15,6 +15,7 @@ off it is.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
 - `tools/capture-time-source.sh` collects what chrony, gpsd and the page report on a Pi, with
   the position and network addresses replaced, for checking the Time source page.
+- `tests/` checks how the server reads that output. Run `python -m unittest discover tests`.
 - `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
 
 ## Try it
@@ -26,8 +27,8 @@ server, the page takes its time from Cloudflare instead.
 
 ## Status
 
-- Tested on a Windows PC only. Not yet run on a real Pi with GPS; the systemd units and
-  the Docker files are untested.
+- The Docker setup runs on a Raspberry Pi with a u-blox 7 GPS receiver (Debian 12, chrony 4.3,
+  gpsd 3.22). The setup without Docker, HTTPS and other receivers are not yet tested on a Pi.
 - The server has no login and no encryption. Keep it on your home network.
 - When the Pi gives the time, a "Time source" link shows what chrony and the GPS
   receiver report, with a plot of the satellites overhead. It shows the receiver's

@@ -6,8 +6,8 @@
 #
 # Run it in the stateside-time folder. PORT is the page's port, 8080 unless you chose another
 #
-# The position, height and network addresses are replaced with made-up values.
-# The satellites' directions stay in, and with the time they hint at the region.
+# The position, height, satellite directions and network addresses are replaced with
+# made-up values. A position of exactly 0 stays, because it is a fault worth seeing.
 {
   echo "== versions"; grep PRETTY /etc/os-release; python3 -V; chronyc -v; gpspipe -V
   echo "== code"; git log -1 --oneline
@@ -18,10 +18,11 @@
   echo "== gps direct"; timeout 6 gpspipe -w -n 12
   echo "== page"; curl -sS -m 5 "http://127.0.0.1:${1:-8080}/api/status"; echo
 } 2>&1 | sed -E '
-  s/"lat":[^,}]+/"lat":12.5/g
-  s/"lon":[^,}]+/"lon":-45.25/g
-  s/"(alt[A-Za-z]*|ecef[a-z]+|geoidSep|magvar|magtrack)":[^,}]+/"\1":1.0/g
-  s/"(latitude|longitude|altitudeMeters)": [^,}]+/"\1": 1.0/g
+  s/"(el|az|elevation|azimuth)":( ?)[1-9][^,}]*/"\1":\245.0/g
+  s/"lat":-?[0-9.]*[1-9][0-9.]*/"lat":12.5/g
+  s/"lon":-?[0-9.]*[1-9][0-9.]*/"lon":-45.25/g
+  s/"(alt[A-Za-z]*|ecef[xyz]|ecefv[xyz]|geoidSep|magvar|magtrack)":[^,}]+/"\1":1.0/g
+  s/"(latitude|longitude|altitudeMeters)": -?[0-9.]*[1-9][0-9.]*/"\1": 1.0/g
   s/"sernum":"[^"]*"/"sernum":"x"/g
   s/([0-9]{1,3}\.){3}[0-9]{1,3}/192.0.2.1/g
   s/"(name|source|referenceName)": "[^"]*:[^"]*"/"\1": "address"/g
