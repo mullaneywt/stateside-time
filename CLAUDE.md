@@ -88,6 +88,8 @@ In practice:
 - The page's own script begins with a numbered table of contents; keep it in step when
   adding or moving a section.
 - After editing the page, extract the last `<script>` and run `node --check` on it.
+- Run `python -m unittest discover tests` after changing how `server.py` reads chrony or gpsd.
+  `tests/pi-output` is output from the real Pi, with anything that shows its location replaced.
 - Run locally: `python server.py --port 8124 --bind 127.0.0.1` (the `stateside-time-local`
   entry in `.claude/launch.json`), and check in a browser at desktop and phone width,
   light and dark.
@@ -99,9 +101,14 @@ In practice:
 
 ## Not yet tested
 
-- Nothing has run on a real Pi with GPS: the server, both systemd units, the Docker
-  setup, `tools/pi-check.sh`.
-- The Time source page has only seen made-up chrony and gpsd data. The real output of
-  `chronyc -c sources` and `gpspipe -w`, and the status service's gpspipe step, are unchecked.
+- The owner's Pi (Debian 12, chrony 4.3, gpsd 3.22, u-blox 7 with PPS) runs the Docker setup
+  and the status service, and the Time source page shows its data (2026-12-29). Not run on a
+  Pi: `stateside-time.service` (the setup without Docker), HTTPS, `HIDE_POSITION`, and
+  `tools/pi-check.sh`.
+- That Pi's gpsd reports latitude and longitude as exactly 0. `server.py` then works the
+  position out from gpsd's ECEF figures; the sum agrees with the Pi's own `gpsmon`
+  to under a centimetre, but the page itself has not yet been seen doing it on the Pi.
+- No fix, no satellites, and an unplugged receiver are tested only by altering the Pi's
+  output (`tests/`), not by unplugging anything. Other receivers and gpsd versions are untested.
 - The timing jitter added by the HTTPS front end has not been measured.
 - No sleep/wake test on a real phone.
