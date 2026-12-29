@@ -80,7 +80,7 @@ alone isn't enough. `HIDE_POSITION` has three levels:
 |---|---|---|
 | `no` (the default) | shown | plot and table, with numbers and exact directions |
 | `yes` | hidden | plot and table, without numbers and with approximate directions |
-| `all` | hidden | nothing: no plot, table, count, signal or HDOP |
+| `all` | hidden | nothing: an empty plot with a banner across it, and no table, count, signal or HDOP |
 
 The fix type, the time and the chrony section are shown at every level.
 
