@@ -95,6 +95,10 @@ history.
   An unknown value means `all`. The server does the removing; it must never become something
   a visitor can switch from the browser. Before adding any GPS figure to `/api/status`, ask
   whether it helps work the position out, and leave it out of `all` unless it plainly doesn't.
+- `/api/status` answers only under names no outsider can own (`is_familiar_name` in `server.py`),
+  so that a website can't point its own name at the Pi and read the position through a
+  visitor's browser. Never add an ending that can be registered on the internet to
+  `LOCAL_NAME_ENDINGS`. Any new reply that holds private data needs the same check.
 - gpsd, like chrony, runs on the host. The container reads the `gps` and `sources`
   files that `stateside-time-status.service` writes beside `tracking`.
 - The server has no login and no encryption of its own, by design. It is for a trusted

@@ -262,6 +262,27 @@ class StatusFiles(unittest.TestCase):
         self.assertEqual(self.details(), server.NO_DETAILS)
 
 
+class SiteNames(unittest.TestCase):
+    """The private details are given only under names that no outsider can own."""
+
+    def test_familiar(self):
+        for host in ("192.0.2.7", "192.0.2.7:8080", "[::1]:8080", "localhost:8080", "timepi", "TimePi.local:8080",
+                     "timepi.local.", "timepi.lan", "timepi.home.arpa", None):
+            self.assertTrue(server.is_familiar_name(host), host)
+
+    def test_unfamiliar(self):
+        for host in ("example.com", "example.com:8080", "timepi.local.example.com", "192.0.2.7.example.com",
+                     "notlocal.example", "", ".", "[example.com]", "example.com."):
+            self.assertFalse(server.is_familiar_name(host), host)
+
+    def test_allowed(self):
+        with mock.patch.object(server, "allowed_names", server.chosen_names(" Pi.example.com, other.example.org.")):
+            self.assertTrue(server.is_familiar_name("pi.example.com:8443"))
+            self.assertTrue(server.is_familiar_name("other.example.org"))
+            self.assertFalse(server.is_familiar_name("www.pi.example.com"))
+        self.assertEqual(server.chosen_names(" "), frozenset())
+
+
 class TimeSource(unittest.TestCase):
     """TIME_SOURCE replaces the page's own setting, because a published image can't be edited."""
 

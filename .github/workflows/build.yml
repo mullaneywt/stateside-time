@@ -52,6 +52,11 @@ jobs:
           grep -q '"latitude": 12.5' status.json
           grep -q '"state": "selected"' status.json
           grep -q '"system": "GPS"' status.json
+          # a website's name pointed at this server must not get the details
+          test "$(curl -s -o refused.txt -w '%{http_code}' -H 'Host: website.example' http://127.0.0.1:8080/api/status)" = 403
+          grep -q ALLOWED_NAMES refused.txt
+          curl -fsS -H 'Host: website.example' http://127.0.0.1:8080/api/time | grep -q '"source": null'
+          curl -fsS -o /dev/null -H 'Host: timepi.local:8080' http://127.0.0.1:8080/api/status
           mkdir state
           HIDE_POSITION=yes python server.py --port 8081 --bind 127.0.0.1 --status-file tracking --state-dir state &
           sleep 2
@@ -129,6 +134,13 @@ jobs:
           for i in $(seq 30); do curl -kfsS --resolve localhost:8443:127.0.0.1 https://localhost:8443/api/time > https.json && break; sleep 1; done
           cat https.json
           grep -q '"received"' https.json
+          # the name in SITE_ADDRESS may see the details without another setting
+          sudo touch /run/stateside-time/tracking   # the server ignores a status older than 45 seconds
+          SITE_ADDRESS=time.example.com docker compose --profile https up -d
+          for i in $(seq 30); do curl -kfsS --resolve time.example.com:8443:127.0.0.1 https://time.example.com:8443/api/status > https-status.json && break; sleep 1; done
+          grep -q '"referenceName"' https-status.json
+          docker compose --profile https up -d   # back to localhost for the next check
+          sleep 3
           # plain HTTP is sent on to the HTTPS port that was chosen
           curl -sI --resolve localhost:8081:127.0.0.1 http://localhost:8081/ | tee redirect.txt
           grep -qi '^location: https://localhost:8443/' redirect.txt

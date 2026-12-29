@@ -4,6 +4,7 @@
     python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
                       [--time-source auto|local|internet]
                       [--hide-position [yes|all]] [--state-dir FOLDER]
+                      [--allow-names NAME[,NAME...]]
                       [--version]
 
 In a container, chrony and gpsd stay on the host. A service there
@@ -34,6 +35,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import os
@@ -83,6 +85,11 @@ DIRECTION_SECRET = None  # random bytes that decide the shifts, kept in the --st
 # page's own setting (the "time-source" line near the top of index.html) as it is.
 TIME_SOURCES = ("auto", "local", "internet")
 time_source = None
+
+# Names ending in these exist only on a home or office network: nobody can register one on
+# the internet. See is_familiar_name for why that matters.
+LOCAL_NAME_ENDINGS = ("localhost", "local", "lan", "home", "internal", "home.arpa", "localdomain")
+allowed_names = frozenset()  # further names, set by --allow-names or ALLOWED_NAMES
 
 
 # ---------- 2. The page and its security policy ----------
@@ -558,6 +565,41 @@ def source_details(tracking_line):
 
 # ---------- 5. Handler ----------
 
+def chosen_names(setting):
+    """Returns the names in an ALLOWED_NAMES value, which are separated by commas or spaces."""
+    return frozenset(name.rstrip(".").lower() for name in re.split(r"[,\s]+", setting) if name.strip("."))
+
+
+def is_familiar_name(host_header):
+    """Whether a request used an address or name that belongs to this server.
+
+    The owner of any website can make its name point at this machine. A browser on this
+    network that has that website open would then let it read our replies as if they were its
+    own ("DNS rebinding"). The browser still sends the website's name in the Host header, so
+    the private details go only to requests with a name no outsider can own: an IP address,
+    a single word such as "timepi", a home-network name such as "timepi.local", or one the
+    owner of this server has allowed.
+    """
+    if host_header is None:
+        return True  # browsers always send it, and only a browser can be tricked like this
+    host = host_header.strip().lower()
+    if host.startswith("["):  # an IPv6 address: [::1] or [::1]:8080
+        name = host[1:].partition("]")[0]
+    else:
+        name = host.partition(":")[0].rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return bool(name) and ("." not in name or name in allowed_names
+                           or name.endswith(tuple("." + ending for ending in LOCAL_NAME_ENDINGS)))
+
+
+UNFAMILIAR_NAME = (b"This server gives its status only under a name it knows. Open it by its IP address, "
+                   b"or add the name you used to ALLOWED_NAMES (see SETUP.md).\n")
+
+
 class Handler(BaseHTTPRequestHandler):
     """Answers one request. GET and HEAD only; anything else gets the library's "501"."""
     protocol_version = "HTTP/1.1"  # keep-alive, so timing excludes connection setup
@@ -585,9 +627,13 @@ class Handler(BaseHTTPRequestHandler):
             # received and sent are this machine's clock in milliseconds. The page uses
             # the two, with its own send and receive times, to cancel out network delay.
             body = dict(status, received=received / 1e6)
+            if not is_familiar_name(self.headers.get("Host")):
+                body["source"] = None  # it can be the address of a time server on this network
             body["sent"] = time.time_ns() / 1e6  # last thing before replying
             self.reply(200, "application/json", json.dumps(body).encode())
         elif path == "/api/status":
+            if not is_familiar_name(self.headers.get("Host")):
+                return self.reply(403, "text/plain", UNFAMILIAR_NAME)
             status, status_read_at = Handler.status
             details, details_read_at = Handler.details
             now = time.monotonic()
@@ -706,7 +752,7 @@ def watch_clock():
 
 
 def main():
-    global STATUS_FILE, MAX_PER_CLIENT, time_source, privacy_level, DIRECTION_SECRET
+    global STATUS_FILE, MAX_PER_CLIENT, time_source, privacy_level, DIRECTION_SECRET, allowed_names
     parser = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
@@ -726,6 +772,11 @@ def main():
                     help="yes (or no value): never send the GPS receiver's position to the page, leave out "
                          "satellite numbers and make their directions approximate. all: also send nothing "
                          "about the satellites. HIDE_POSITION in the environment does the same")
+    parser.add_argument("--allow-names", type=chosen_names, metavar="NAME[,NAME...]",
+                    default=chosen_names(os.environ.get("ALLOWED_NAMES", "")),
+                    help="names besides IP addresses, single words and home-network names (such as timepi.local) "
+                         "under which visitors may see the Time source details. ALLOWED_NAMES in the "
+                         "environment does the same")
     # systemd sets STATE_DIRECTORY for a service that has a StateDirectory= line
     parser.add_argument("--state-dir", type=Path, metavar="FOLDER", default=os.environ.get("STATE_DIRECTORY") or None,
                     help="with --hide-position yes: a private, lasting folder for the secret that makes satellite "
@@ -737,6 +788,7 @@ def main():
     MAX_PER_CLIENT = max(1, args.per_client)
     STATUS_FILE = args.status_file
     time_source = args.time_source
+    allowed_names = args.allow_names
     privacy_level = args.hide_position
     if privacy_level == BLUR_SATELLITES:
         DIRECTION_SECRET = load_direction_secret(args.state_dir)
