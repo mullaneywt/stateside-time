@@ -1,11 +1,15 @@
 name: Release to Docker Hub
 
-# Runs when the owner creates a tag such as v0.1.0 on main. The first job builds and checks
+# PAUSED by the owner (2026-12-29): creating a tag does not start this. RELEASING.md says how
+# to switch it back on.
+#
+# It is meant to run when the owner creates a tag such as v0.1.0 on main. The first job builds and checks
 # the image and uploads nothing. The second waits for the owner's approval, then uploads
 # exactly what was checked. RELEASING.md has the one-time setup and the steps.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:   # only by hand, and it still stops without the approval rule
+  # push:
+  #   tags: ["v*"]
 
 permissions:
   contents: read
