@@ -87,8 +87,8 @@ header { position: relative; display: flex; flex-wrap: wrap; align-items: center
 main { padding-bottom: 40px; }
 
 /* The page links: "Stateside Time", "World Time", and "Time source" when it is offered */
-nav { display: flex; gap: 22px; }
-nav a { font-size: 1.15rem; color: var(--muted-text); text-decoration: none; padding: 6px 0; border-bottom: 3px solid transparent; }
+nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
+nav a { white-space: nowrap; font-size: 1.15rem; color: var(--muted-text); text-decoration: none; padding: 6px 0; border-bottom: 3px solid transparent; }
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); font-weight: 700; border-color: var(--accent); }
 
@@ -177,7 +177,7 @@ abbr { text-decoration: none; }
 /* ---------- World page: globe, search box, the user's own places ---------- */
 .world-layout { grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
 .globe-panel { order: 2; container-type: inline-size; }
-.globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; touch-action: pan-y; border-radius: 6px; }
+.globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; touch-action: pan-y; border-radius: 6px; scroll-margin-top: 12px; }
 .globe-panel canvas.dragging { cursor: grabbing; }
 .globe-panel .map-note { text-align: center; max-width: none; }
 
@@ -270,6 +270,12 @@ abbr { text-decoration: none; }
 .table-scroller { overflow-x: auto; margin-top: 18px; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; font-weight: 400; padding: 6px 18px 6px 0; border-top: 1px solid var(--divider); white-space: nowrap; }
+/* Shown by the script only while the table under it is wider than the screen */
+#source-view .scroll-hint { margin: 18px 0 0; font-size: .875rem; }
+.scroll-hint:not([hidden]) + .table-scroller { margin-top: 4px; }
+/* Then the first column stays put, and a line marks where the others slide under it */
+.table-scroller.is-cut-off :is(thead th, tbody th):first-child { position: sticky; left: 0; background: var(--page-background); border-right: 1px solid var(--divider); }
+.table-scroller.is-cut-off :is(th, td):nth-child(2) { padding-left: 12px; }
 thead th { border-top: 0; color: var(--muted-text); font-size: .875rem; }
 tbody th { font-weight: 700; }
 
@@ -291,16 +297,42 @@ tbody th { font-weight: 700; }
 /* When the map itself is small, its labels show only hours and minutes */
 @container (max-width: 560px) { .map-label b, .map-label time small, .map-label .seconds { display: none; } .map-label time { font-size: 15px; } .map-label.tight time { font-size: 13px; } }
 @media (max-width: 620px) {
-  .clock-pair { grid-template-columns: minmax(0, 1fr); } /* the two large clocks stack */
-  .clock-pair > div + div { border-left: 0; border-top: 1px solid var(--divider); padding: 16px 0 0; margin-top: 16px; }
-  .large-clock { font-size: clamp(2.8rem, 15.5vw, 5rem); }
+  /* The two large clocks stay side by side, at a size that leaves room for the rest of the
+     page. Each is three rows (heading, time, date) shared between them (subgrid), so the
+     times line up even if one heading needs two lines. */
+  .clock-pair { grid-template-rows: repeat(3, auto); }
+  .clock-pair > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  .clock-pair > div + div { padding-left: clamp(10px, 4vw, 20px); }
+  .current-time { padding-block: 4px 16px; }
+  .current-time h2 { align-self: end; font-size: .9375rem; }
+  .large-clock { font-size: clamp(1.5rem, 8vw, 3rem); margin-block: 4px 6px; }
+  .large-clock small { font-size: .5em; }
+  .large-date { font-size: .875rem; padding-right: 8px; text-wrap: balance; }
+  .check-status { margin-top: 16px; }
 }
 @media (max-width: 760px) {
   .daylight-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0 0; row-gap: 10px; }
   .daylight-row.home { margin-inline: -16px; padding-inline: 16px; }
   .daylight-strip { grid-column: 1 / -1; min-height: 34px; }
   .source-layout { grid-template-columns: minmax(0, 1fr); } /* the sky plot above its facts */
+  #satellite-table thead th { white-space: normal; vertical-align: bottom; line-height: 1.25; } /* narrower columns, so that all five fit */
 }
+/* Phones */
+@media (max-width: 480px) {
+  /* The three page links share one line, and so do the two switches. Sizes follow the
+     screen's width (vw), so they still fit on a narrower phone. */
+  nav { gap: 0 clamp(10px, 3.8vw, 22px); }
+  nav a { font-size: clamp(.8125rem, 4.2vw, 1.15rem); }
+  .preferences { gap: 8px clamp(8px, 3.3vw, 24px); }
+  .preferences .segment span { padding-inline: clamp(5px, 2.2vw, 14px); font-size: .875rem; line-height: 1.6rem; }
+  .globe-panel .map-note { font-size: .875rem; text-wrap: balance; }
+  #satellite-table { font-size: .9375rem; }
+  #satellite-table :is(th, td) { white-space: normal; padding-right: 10px; }
+  #satellite-table :is(th, td):last-child { padding-right: 0; }
+  #satellite-table thead th { font-size: .8125rem; }
+  #satellite-table tbody :is(th, td:last-child) { white-space: nowrap; }
+}
+@media (max-width: 350px) { #satellite-table tbody td:last-child { white-space: normal; } } /* "18, very weak" on two lines */
 </style>
 </head>
 <body>
@@ -388,7 +420,7 @@ tbody th { font-weight: 700; }
       <div class="map-layout world-layout">
         <div class="globe-panel">
           <canvas id="globe" tabindex="0" role="img" aria-label="Globe showing your places and where it is day or night. Arrow keys turn it."></canvas>
-          <p class="map-note">Drag to turn the globe, or choose a place to bring it to the front. Tags have a gold edge by day and a blue one by night. Your own time zone’s tag is white.</p>
+          <p class="map-note">Drag the globe or choose a place. Gold edge is day, blue is night, white tag is your zone.</p>
         </div>
         <div>
           <!-- Search box with a drop-down of matches (the ARIA "combobox" pattern) -->
@@ -435,14 +467,15 @@ tbody th { font-weight: 700; }
           <!-- The label is rewritten by the script to say how many satellites are shown -->
           <svg id="sky-plot" viewBox="-124 -124 248 248" role="img" aria-label="Plot of the satellites overhead"></svg>
         </div>
-        <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. <span id="satellite-key">Filled dots are satellites used for the fix. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.</span></figcaption>
+        <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. <span id="satellite-key">Filled dots are satellites used for the fix. Dots that would overlap are moved apart. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.</span></figcaption>
       </figure>
       <dl class="facts" id="gps-facts"></dl>
     </div>
     <!-- Hidden, headings and all, when the server gives nothing about the satellites -->
+    <p class="scroll-hint" id="satellite-scroll-hint" aria-hidden="true" hidden>Swipe sideways for more columns →</p>
     <div class="table-scroller" id="satellite-scroller" tabindex="0" role="region" aria-label="Satellites in view">
       <table id="satellite-table">
-        <thead><tr><th scope="col">Satellite</th><th scope="col">Used for fix</th><th scope="col">Height above horizon</th><th scope="col">Compass bearing</th><th scope="col">Signal to noise (C/N₀)</th></tr></thead>
+        <thead><tr><th scope="col">Satellite</th><th scope="col">Used for fix</th><th scope="col">Height above horizon</th><th scope="col">Compass bearing</th><th scope="col">Signal to noise (C/N₀, dB-Hz)</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -450,6 +483,7 @@ tbody th { font-weight: 700; }
     <h3>Clock, as kept by chrony</h3>
     <p id="chrony-missing-note" hidden>No data from chrony.</p>
     <dl class="facts" id="chrony-facts"></dl>
+    <p class="scroll-hint" id="source-scroll-hint" aria-hidden="true" hidden>Swipe sideways for more columns →</p>
     <div class="table-scroller" id="source-scroller" tabindex="0" role="region" aria-label="Time sources chrony is watching">
       <table id="source-table">
         <thead><tr><th scope="col">Time source</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Stratum</th><th scope="col">Asked every</th><th scope="col">Answered</th><th scope="col">Last heard</th><th scope="col">Offset</th><th scope="col">Error</th></tr></thead>
@@ -1370,7 +1404,7 @@ function addPlace(place) {
   if (!alreadyListed && myPlaces.length >= MAX_PLACES) return announce(announcer, `Your list is full at ${MAX_PLACES} places.`);
   if (!alreadyListed) { myPlaces.push(place); savePlaces(); }
   announce(announcer, alreadyListed ? `${alreadyListed.name} is already in your list.` : `Added ${place.name}.`);
-  turnGlobeTo(alreadyListed || place);
+  showOnGlobe(alreadyListed || place);
 }
 
 function removePlace(place) {
@@ -1422,7 +1456,7 @@ function rebuildWorldLists() {
     };
     item.skyDot.setAttribute('role', 'img'); // so that its label, "Daytime" or "Nighttime", is read out
     nameButton.type = removeButton.type = 'button';
-    nameButton.addEventListener('click', () => turnGlobeTo(place));
+    nameButton.addEventListener('click', () => showOnGlobe(place));
     removeButton.setAttribute('aria-label', `Remove ${place.name}`);
     removeButton.addEventListener('click', () => removePlace(place));
     heading.append(nameButton);
@@ -1793,10 +1827,60 @@ const DAY_COLOR = '#ffc861', NIGHT_COLOR = '#8fb4ff';
 const LABEL_COLORS = { box: 'rgba(12, 20, 46, .84)', name: '#b9c8f2', time: '#fff' };
 const HOME_LABEL_COLORS = { box: '#fff', name: '#4a567c', time: '#141c38' };
 
+/* The labels' measurements, in CSS pixels. On a phone-sized globe the full-size labels would
+   cover much of the picture and leave room for only a few, so it gets smaller ones, which may
+   also stand further off with a line back to their dot.
+     nameSize, timeSize         text sizes
+     nameBaseline, timeBaseline how far below the box's top each line of text sits
+     textLeft, textRight        space on either side of the text (the left includes the strip)
+     distances                  how far from the dot a label may stand, nearest first */
+const FULL_LABEL = { nameSize: 10, timeSize: 15, nameSpacing: 1, height: 38, nameBaseline: 14, timeBaseline: 31,
+  textLeft: 12, textRight: 10, stripWidth: 4, cornerRadius: 5, distances: [9] };
+const COMPACT_LABEL = { nameSize: 9, timeSize: 12, nameSpacing: .4, height: 28, nameBaseline: 11, timeBaseline: 23,
+  textLeft: 8, textRight: 5, stripWidth: 3, cornerRadius: 4, distances: [8, 18, 30, 44, 60] };
+const COMPACT_LABELS_BELOW = 210; // the globe radius under which the compact ones are used
+
+/** Whether two rectangles, each [left, top, width, height], come within `gap` of each other. */
+const rectanglesTouch = ([left, top, width, height], [otherLeft, otherTop, otherWidth, otherHeight], gap) =>
+  left < otherLeft + otherWidth + gap && left + width + gap > otherLeft
+  && top < otherTop + otherHeight + gap && top + height + gap > otherTop;
+
+/** The line from a dot to a label that stands away from it: where it ends, on the label's
+    nearest edge, and small squares along it, which other labels must keep clear of. */
+function leaderLine(x, y, [left, top, width, height]) {
+  const endX = Math.max(left, Math.min(left + width, x)), endY = Math.max(top, Math.min(top + height, y));
+  const length = Math.hypot(endX - x, endY - y), squares = [];
+  for (let along = 8; along < length - 2; along += 3) { // from just outside the dot to just short of the label
+    squares.push([x + (endX - x) * along / length - 1, y + (endY - y) * along / length - 1, 2, 2]);
+  }
+  return { endX, endY, squares };
+}
+
+/** Finds room for a label near the dot at (x, y): the first free one of eight positions round
+    it (right, left, above, below, then the four corners), at each distance in turn. Free means
+    on the canvas, touching nothing in `occupied`, with a clear line to the dot. Returns the
+    label's rectangle and its line, or undefined. */
+function findLabelPosition(x, y, boxWidth, boxHeight, distances, occupied, canvasWidth, canvasHeight) {
+  for (const distance of distances) {
+    const near = distance - 2, above = -boxHeight - distance + 4; // the corners tuck in a little closer
+    const offsets = [[distance, -boxHeight / 2], [-boxWidth - distance, -boxHeight / 2], [-boxWidth / 2, -boxHeight - distance], [-boxWidth / 2, distance],
+      [near, above], [-boxWidth - near, above], [near, distance - 4], [-boxWidth - near, distance - 4]];
+    for (const [offsetX, offsetY] of offsets) {
+      const box = [x + offsetX, y + offsetY, boxWidth, boxHeight];
+      if (box[0] < 0 || box[1] < 0 || box[0] + boxWidth > canvasWidth || box[1] + boxHeight > canvasHeight) continue;
+      if (occupied.some(other => rectanglesTouch(box, other, 2))) continue;
+      const line = leaderLine(x, y, box);
+      if (line.squares.some(square => occupied.some(other => rectanglesTouch(square, other, 0)))) continue;
+      return { box, line };
+    }
+  }
+}
+
 /** Draws a dot for each of the user's places on the near side, and beside it a label
     with the name and time wherever there is room. */
 function drawPlaceLabels(atMs, width, height) {
   const viewCenter = [-globeRotation[0], -globeRotation[1]];
+  const size = globeProjection.scale() < COMPACT_LABELS_BELOW ? COMPACT_LABEL : FULL_LABEL;
   const occupied = []; // rectangles already used, as [left, top, width, height]
   const visible = myPlaces
     .filter(place => d3.geoDistance(viewCenter, [place.longitude, place.latitude]) < 1.5) // radians; 1.57 would be the very edge
@@ -1809,41 +1893,40 @@ function drawPlaceLabels(atMs, width, height) {
     const dayOrNightColor = isDaytime ? DAY_COLOR : NIGHT_COLOR;
 
     // The dot, a little larger for the user's own place
-    globePen.beginPath(); globePen.arc(x, y, home ? 5 : 4, 0, 2 * Math.PI);
-    globePen.fillStyle = dayOrNightColor; globePen.fill();
-    globePen.strokeStyle = '#fff'; globePen.lineWidth = home ? 2 : 1.3; globePen.stroke();
+    const drawDot = () => {
+      globePen.beginPath(); globePen.arc(x, y, home ? 5 : 4, 0, 2 * Math.PI);
+      globePen.fillStyle = dayOrNightColor; globePen.fill();
+      globePen.strokeStyle = '#fff'; globePen.lineWidth = home ? 2 : 1.3; globePen.stroke();
+    };
+    drawDot();
 
     // The label's text: the name, and the time without seconds ("6:40 PM")
     const [digits, amPm] = clockText(offsetByPlace.get(place) ?? utcOffsetMs(place.timeZone, atMs), atMs);
     const timeText = digits.slice(0, -3) + (amPm && ' ' + amPm);
     const nameText = place.name.toUpperCase();
-    const nameFont = `600 10px ${LABEL_FONT}`, timeFont = `600 15px ${LABEL_FONT}`;
-    globePen.letterSpacing = '1px'; // small capitals read better spaced out; older browsers ignore this
+    const nameFont = `600 ${size.nameSize}px ${LABEL_FONT}`, timeFont = `600 ${size.timeSize}px ${LABEL_FONT}`;
+    globePen.letterSpacing = size.nameSpacing + 'px'; // small capitals read better spaced out; older browsers ignore this
     globePen.font = nameFont; const nameWidth = globePen.measureText(nameText).width;
     globePen.letterSpacing = '0px';
     globePen.font = timeFont; const timeWidth = globePen.measureText(timeText).width;
-    const boxWidth = Math.max(nameWidth, timeWidth) + 22, boxHeight = 38;
+    const boxWidth = Math.max(nameWidth, timeWidth) + size.textLeft + size.textRight, boxHeight = size.height;
 
-    // Try eight positions round the dot (right, left, above, below, then the four corners)
-    // and take the first that is on the canvas and touches nothing. If none is free, the
-    // dot stands alone; the list beside the globe still has the time.
-    const positions = [[9, -boxHeight / 2], [-boxWidth - 9, -boxHeight / 2], [-boxWidth / 2, -boxHeight - 9], [-boxWidth / 2, 9],
-      [7, -boxHeight - 5], [-boxWidth - 7, -boxHeight - 5], [7, 5], [-boxWidth - 7, 5]];
-    const gap = 2;
-    const box = positions
-      .map(([offsetX, offsetY]) => [x + offsetX, y + offsetY, boxWidth, boxHeight])
-      .find(([left, top]) => left >= 0 && top >= 0 && left + boxWidth <= width && top + boxHeight <= height
-        && occupied.every(([otherLeft, otherTop, otherWidth, otherHeight]) =>
-          left >= otherLeft + otherWidth + gap || left + boxWidth + gap <= otherLeft
-          || top >= otherTop + otherHeight + gap || top + boxHeight + gap <= otherTop));
-    if (!box) continue;
-    occupied.push(box);
+    // If nowhere is free, the dot stands alone; the list beside the globe still has the time
+    const position = findLabelPosition(x, y, boxWidth, boxHeight, size.distances, occupied, width, height);
+    if (!position) continue;
+    const { box, line } = position;
+    occupied.push(box, ...line.squares);
+    if (line.squares.length) {
+      globePen.beginPath(); globePen.moveTo(x, y); globePen.lineTo(line.endX, line.endY);
+      globePen.strokeStyle = '#fff'; globePen.lineWidth = 1; globePen.stroke();
+      drawDot(); // again, over the end of the line
+    }
 
     const [boxLeft, boxTop] = box;
     const colors = home ? HOME_LABEL_COLORS : LABEL_COLORS;
     globePen.save();
     globePen.beginPath();
-    if (globePen.roundRect) globePen.roundRect(...box, 5); else globePen.rect(...box); // older browsers lack roundRect
+    if (globePen.roundRect) globePen.roundRect(...box, size.cornerRadius); else globePen.rect(...box); // older browsers lack roundRect
     // The box, with a soft shadow to lift it off the picture. Shadows are measured in real pixels.
     globePen.shadowColor = 'rgba(0, 6, 24, .4)';
     globePen.shadowBlur = 7 * devicePixelRatio; globePen.shadowOffsetY = 2 * devicePixelRatio;
@@ -1851,22 +1934,43 @@ function drawPlaceLabels(atMs, width, height) {
     globePen.shadowColor = 'transparent';
     // The day or night strip, cut to the box's rounded corners
     globePen.clip();
-    globePen.fillStyle = dayOrNightColor; globePen.fillRect(boxLeft, boxTop, 4, boxHeight);
+    globePen.fillStyle = dayOrNightColor; globePen.fillRect(boxLeft, boxTop, size.stripWidth, boxHeight);
     globePen.restore();
 
     globePen.textAlign = 'left';
-    globePen.letterSpacing = '1px';
-    globePen.font = nameFont; globePen.fillStyle = colors.name; globePen.fillText(nameText, boxLeft + 12, boxTop + 14);
+    globePen.letterSpacing = size.nameSpacing + 'px';
+    globePen.font = nameFont; globePen.fillStyle = colors.name; globePen.fillText(nameText, boxLeft + size.textLeft, boxTop + size.nameBaseline);
     globePen.letterSpacing = '0px';
-    globePen.font = timeFont; globePen.fillStyle = colors.time; globePen.fillText(timeText, boxLeft + 12, boxTop + 31);
+    globePen.font = timeFont; globePen.fillStyle = colors.time; globePen.fillText(timeText, boxLeft + size.textLeft, boxTop + size.timeBaseline);
   }
 }
 
-let glideFrame = 0; // the running "turn to a place" animation, so it can be stopped
+let glideFrame = 0;    // the running "turn to a place" animation, so it can be stopped
+let waitForScroll = 0; // the timer that starts that animation once the page has scrolled to the globe
+
+/** Stops the globe turning, or being about to turn, by itself. */
+function stopGlide() {
+  cancelAnimationFrame(glideFrame);
+  clearTimeout(waitForScroll);
+}
+
+/** Shows a place the user has just chosen. On a phone the globe is above the list and often
+    scrolled out of sight, so the page first scrolls back to it; otherwise nothing would seem
+    to happen. The globe turns once it is in view, so that the turn itself can be seen. */
+function showOnGlobe(place) {
+  stopGlide();
+  const { top, bottom, height } = globeCanvas.getBoundingClientRect();
+  const windowHeight = visualViewport ? visualViewport.height : innerHeight; // the first leaves out a phone's keyboard
+  const visibleHeight = Math.min(bottom, windowHeight) - Math.max(top, 0);
+  if (visibleHeight >= height * .75) return turnGlobeTo(place);
+  const skipAnimation = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  globeCanvas.scrollIntoView({ block: 'start', behavior: skipAnimation ? 'auto' : 'smooth' });
+  if (skipAnimation) turnGlobeTo(place); else waitForScroll = setTimeout(() => turnGlobeTo(place), 450);
+}
 
 /** Turns the globe smoothly to bring a place to the front. */
 function turnGlobeTo(place) {
-  cancelAnimationFrame(glideFrame);
+  stopGlide();
   const start = globeRotation.slice();
   const turnX = wrapLongitude(-place.longitude - start[0]); // the short way round
   const turnY = -place.latitude * .8 - start[1];           // not quite centred vertically, so the view stays level
@@ -1888,7 +1992,7 @@ function turnGlobeTo(place) {
 let drag = null;
 globeCanvas.addEventListener('pointerdown', event => {
   if (event.button) return; // main button only
-  cancelAnimationFrame(glideFrame);
+  stopGlide();
   drag = { x: event.clientX, y: event.clientY, rotation: globeRotation.slice() };
   globeCanvas.setPointerCapture(event.pointerId); // keep receiving moves even outside the canvas
   globeCanvas.classList.add('dragging');
@@ -1909,7 +2013,7 @@ globeCanvas.addEventListener('keydown', event => {
   const turn = { ArrowLeft: [10, 0], ArrowRight: [-10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[event.key];
   if (!turn) return;
   event.preventDefault();
-  cancelAnimationFrame(glideFrame);
+  stopGlide();
   rotateGlobeTo(globeRotation[0] + turn[0], globeRotation[1] + turn[1]);
   saveRotation();
 });
@@ -2035,14 +2139,31 @@ function fillTable(table, rows) {
   }));
 }
 
+/** Says "swipe sideways" above a table only while some of its columns are off the screen.
+    Runs whenever the table or the space for it changes size, which includes being filled,
+    shown or hidden. */
+function showHintWhenCutOff(scroller, hint) {
+  const update = () => {
+    const isCutOff = scroller.scrollWidth > scroller.clientWidth + 1; // + 1 allows for rounding
+    hint.hidden = !isCutOff;
+    scroller.classList.toggle('is-cut-off', isCutOff);
+  };
+  const observer = new ResizeObserver(update);
+  observer.observe(scroller);
+  observer.observe(scroller.firstElementChild);
+}
+showHintWhenCutOff(byId('satellite-scroller'), byId('satellite-scroll-hint'));
+showHintWhenCutOff(byId('source-scroller'), byId('source-scroll-hint'));
+
 // The letter that stands for each satellite system on the plot (the convention GPS software uses)
 const SATELLITE_SYSTEM_LETTERS = { GPS: 'G', GLONASS: 'R', Galileo: 'E', BeiDou: 'C', QZSS: 'J', SBAS: 'S', NavIC: 'I' };
 const SKY_PLOT_RADIUS = 100; // the horizon ring, in the plot's own units
-const SATELLITE_DOT_RADIUS = 9;
+const SATELLITE_DOT_RADIUS = 9.5; // room for a letter and three digits
+const COMPASS_POINT_DISTANCE = 116; // clear of a dot sitting on the horizon ring
 
-/** Nudges overlapping dots apart until they just touch, so that every label can be read. */
+/** Nudges overlapping dots apart until there is a sliver between them, so that every label can be read. */
 function spreadOverlappingDots(dots) {
-  const touching = 2 * SATELLITE_DOT_RADIUS;
+  const touching = 2 * SATELLITE_DOT_RADIUS + 2; // 2 for the outlines and the sliver
   for (let pass = 0; pass < 60; pass++) { // moving one pair can push another together, so repeat
     let moved = false;
     dots.forEach((dot, index) => {
@@ -2064,8 +2185,8 @@ function spreadOverlappingDots(dots) {
 /** Draws the satellites as seen from the antenna, looking up with north at the top.
     A satellite straight overhead is at the centre; one on the horizon is on the outer
     ring; its compass bearing is its direction from the centre.
-    Approximate directions are rounded, so satellites often land on or near
-    one spot. Those are nudged apart. */
+    Satellites close together in the sky are nudged apart, by about the width of a dot, or
+    one would hide another's name. The table below the plot has the figures as reported. */
 function drawSkyPlot(satellites, isApproximate) {
   const radiusAt = elevation => SKY_PLOT_RADIUS * (90 - elevation) / 90;
   const parts = [];
@@ -2079,20 +2200,20 @@ function drawSkyPlot(satellites, isApproximate) {
   }
   parts.push(makeSvg('path', { d: `M0 ${-SKY_PLOT_RADIUS}V${SKY_PLOT_RADIUS}M${-SKY_PLOT_RADIUS} 0H${SKY_PLOT_RADIUS}`, class: 'sky-axis' }));
   for (const [letter, x, y] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) {
-    const compassPoint = makeSvg('text', { x: x * (SKY_PLOT_RADIUS + 13), y: y * (SKY_PLOT_RADIUS + 13), class: 'compass-point' });
+    const compassPoint = makeSvg('text', { x: x * COMPASS_POINT_DISTANCE, y: y * COMPASS_POINT_DISTANCE, class: 'compass-point' });
     compassPoint.textContent = letter;
     parts.push(compassPoint);
   }
 
   // Satellites with no known direction yet (just picked up) can't be placed. Those
-  // the fix uses are drawn last, so they sit on top where dots overlap.
+  // the fix uses are drawn last, so they sit on top if a crowded sky leaves any overlap.
   const placed = satellites.filter(satellite => satellite.elevation !== null && satellite.azimuth !== null && satellite.elevation >= 0)
     .sort((a, b) => a.used - b.used)
     .map(satellite => {
       const distance = radiusAt(satellite.elevation), bearing = satellite.azimuth * DEGREES;
       return { ...satellite, x: distance * Math.sin(bearing), y: -distance * Math.cos(bearing) };
     });
-  if (isApproximate) spreadOverlappingDots(placed);
+  spreadOverlappingDots(placed);
   for (const satellite of placed) {
     const dot = makeSvg('g', {
       class: satellite.used ? 'satellite used' : 'satellite',
@@ -2111,11 +2232,11 @@ function drawSkyPlot(satellites, isApproximate) {
 
 /** A satellite's signal-to-noise figure, with a word for how good it is. The figure is C/N₀:
     the signal's power against the noise in each hertz of bandwidth, which is why its unit is
-    dB-Hz and not dB. Under open sky most are about 35 to 50. */
+    dB-Hz and not dB; the column's heading gives the unit. Under open sky most are about 35 to 50. */
 function describeSignal(signal) {
   if (!signal) return 'Not heard'; // gpsd gives 0 for a satellite it expects but can't hear
   const strength = signal >= 40 ? 'strong' : signal >= 30 ? 'fair' : signal >= 20 ? 'weak' : 'very weak';
-  return `${Math.round(signal)} dB-Hz, ${strength}`;
+  return `${Math.round(signal)}, ${strength}`;
 }
 
 /** Shows the GPS part: the facts, the sky plot and the satellite table. */
