@@ -13,6 +13,8 @@ off it is.
   `stateside-time-status.service` passes the host's chrony status to the container.
 - `SETUP.md` is the Raspberry Pi guide.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
+- `tools/capture-time-source.sh` collects what chrony, gpsd and the page report on a Pi, with
+  the position and network addresses replaced, for checking the Time source page.
 - `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
 
 ## Try it
