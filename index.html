@@ -310,13 +310,14 @@ tbody th { font-weight: 700; }
      times line up even if one heading needs two lines. */
   .clock-pair { grid-template-rows: repeat(3, auto); }
   .clock-pair > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  .clock-pair > div:first-child { padding-right: clamp(10px, 4vw, 20px); } /* as much as the other's, so both dates wrap alike */
   .clock-pair > div + div { padding-left: clamp(10px, 4vw, 20px); }
   .current-time { padding-block: 4px 16px; }
   .current-time h2 { align-self: end; font-size: .9375rem; }
   .large-clock { font-size: clamp(1.5rem, 8vw, 3rem); margin-block: 4px 6px; }
   .large-clock small { font-size: .5em; }
-  .large-date { font-size: .875rem; padding-right: 8px; text-wrap: balance; }
-  .check-status { margin-top: 16px; }
+  .large-date { font-size: .875rem; text-wrap: balance; }
+  .check-status { flex-wrap: nowrap; gap: 12px; margin-top: 16px; font-size: .9375rem; } /* the button beside the text, not on a row of its own */
 }
 @media (max-width: 760px) {
   .daylight-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0 0; row-gap: 10px; }
@@ -333,6 +334,9 @@ tbody th { font-weight: 700; }
   nav a { font-size: clamp(.8125rem, 4.2vw, 1.15rem); }
   .preferences { gap: 8px clamp(8px, 3.3vw, 24px); }
   .preferences .segment span { padding-inline: clamp(5px, 2.2vw, 14px); font-size: .875rem; line-height: 1.6rem; }
+  /* The section's heading and its Map/Daylight switch share a line too */
+  .section-head { column-gap: 8px; }
+  .section-head .segment span { padding-inline: clamp(6px, 2.7vw, 14px); }
   .globe-panel .map-note { font-size: .875rem; text-wrap: balance; }
   #satellite-table { font-size: .9375rem; }
   #satellite-table :is(th, td) { white-space: normal; padding-right: 10px; }
