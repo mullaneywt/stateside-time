@@ -14,9 +14,7 @@ off it is.
 - `SETUP.md` is the Raspberry Pi guide.
 - `tools/check-personal-data.py` checks the files and the history for personal data, passwords and keys.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
-- `tools/capture-time-source.sh` collects what chrony, gpsd and the page report on a Pi, with
-  the position and network addresses replaced, for checking the Time source page.
-- `tests/` checks how the server reads that output. Run `python -m unittest discover tests`.
+- `tests/` checks how the server reads chrony's and gpsd's output. Run `python -m unittest discover tests`.
 - `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
 
 ## Try it
