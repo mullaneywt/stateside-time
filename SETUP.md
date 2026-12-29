@@ -75,10 +75,10 @@ with a GPS receiver, the fix, the position and a plot of the satellites overhead
   set on the Pi only; nothing in the browser can switch it back.
 - **Hiding the position makes it harder to find, not impossible.** Exact satellite directions
   can be worked back to a location, so with the position hidden the server shifts each one by
-  up to 10° and rounds it to 15°, in the plot, the table and `/api/status` alike. In a
-  simulation, one look at the page still placed the receiver to within roughly 200 km, and a
-  day of recording to roughly 15 km. The list of satellites in view, and when each appears
-  and disappears, is a further clue that the simulation left out. So hide the position from
+  up to 10° and rounds it to 15°, in the plot, the table and `/api/status` alike. By our
+  estimates, one look at the page can still place the receiver to within 100 to 200 km, and a
+  day of recording to roughly 15 km or better: which satellites are listed, and when each
+  appears and disappears, are clues too. So hide the position from
   casual viewers this way, but don't show the page to anyone who must not learn the area.
 - The shifts come from a random secret the server makes for itself, and must not change. In
   Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which

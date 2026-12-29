@@ -1952,29 +1952,32 @@ const SATELLITE_SYSTEM_LETTERS = { GPS: 'G', GLONASS: 'R', Galileo: 'E', BeiDou:
 const SKY_PLOT_RADIUS = 100; // the horizon ring, in the plot's own units
 const SATELLITE_DOT_RADIUS = 9;
 
-/** Moves dots that share one spot apart, evenly around it and just touching. */
+/** Nudges overlapping dots apart until they just touch, so that every label can be read. */
 function spreadOverlappingDots(dots) {
-  const dotsBySpot = new Map();
-  for (const dot of dots) {
-    const spot = `${Math.round(dot.x)},${Math.round(dot.y)}`;
-    dotsBySpot.set(spot, [...(dotsBySpot.get(spot) || []), dot]);
-  }
-  for (const sharing of dotsBySpot.values()) {
-    if (sharing.length === 1) continue;
-    const spread = SATELLITE_DOT_RADIUS / Math.sin(Math.PI / sharing.length);
-    sharing.forEach((dot, index) => {
-      const angle = 2 * Math.PI * index / sharing.length;
-      dot.x += spread * Math.cos(angle);
-      dot.y += spread * Math.sin(angle);
+  const touching = 2 * SATELLITE_DOT_RADIUS;
+  for (let pass = 0; pass < 60; pass++) { // moving one pair can push another together, so repeat
+    let moved = false;
+    dots.forEach((dot, index) => {
+      for (const other of dots.slice(index + 1)) {
+        const distance = Math.hypot(other.x - dot.x, other.y - dot.y);
+        if (distance > touching - 0.1) continue;
+        // Dots on exactly the same spot have no direction between them, so each gets its own
+        const angle = distance > 0.01 ? Math.atan2(other.y - dot.y, other.x - dot.x) : index;
+        const push = (touching - distance) / 2;
+        dot.x -= push * Math.cos(angle); dot.y -= push * Math.sin(angle);
+        other.x += push * Math.cos(angle); other.y += push * Math.sin(angle);
+        moved = true;
+      }
     });
+    if (!moved) break;
   }
 }
 
 /** Draws the satellites as seen from the antenna, looking up with north at the top.
     A satellite straight overhead is at the centre; one on the horizon is on the outer
     ring; its compass bearing is its direction from the centre.
-    Approximate directions are rounded, so several satellites can land on one spot.
-    Those are set side by side around it, so that every label can be read. */
+    Approximate directions are rounded, so satellites often land on or near
+    one spot. Those are nudged apart. */
 function drawSkyPlot(satellites, isApproximate) {
   const radiusAt = elevation => SKY_PLOT_RADIUS * (90 - elevation) / 90;
   const parts = [];
