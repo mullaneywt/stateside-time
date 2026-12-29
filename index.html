@@ -419,7 +419,9 @@ tbody th { font-weight: 700; }
       <figure class="sky-plot">
         <!-- The label is rewritten by the script to say how many satellites are shown -->
         <svg id="sky-plot" viewBox="-124 -124 248 248" role="img" aria-label="Plot of the satellites overhead"></svg>
-        <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. Filled dots are satellites used for the fix. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.</figcaption>
+        <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. Filled dots are satellites used for the fix. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.
+          <!-- Filled only when the server hides the position, to say what it does to the directions -->
+          <strong id="directions-note"></strong></figcaption>
       </figure>
       <dl class="facts" id="gps-facts"></dl>
     </div>
@@ -1890,7 +1892,8 @@ function showCurrentPage() {
      tracking   chrony's view of the clock: what it follows, how far off it is
      sources    every time source chrony is watching
      gps        the receiver's fix, its position (unless the server is set to hide it),
-                and the satellites in view
+                and the satellites in view. With the position hidden, the server also
+                makes their directions approximate, or withholds them
 
    The reply is not trusted. Every number is checked, text is stripped to plain
    characters, and everything reaches the page as text, never as markup. */
@@ -1947,11 +1950,32 @@ function fillTable(table, rows) {
 // The letter that stands for each satellite system on the plot (the convention GPS software uses)
 const SATELLITE_SYSTEM_LETTERS = { GPS: 'G', GLONASS: 'R', Galileo: 'E', BeiDou: 'C', QZSS: 'J', SBAS: 'S', NavIC: 'I' };
 const SKY_PLOT_RADIUS = 100; // the horizon ring, in the plot's own units
+const SATELLITE_DOT_RADIUS = 9;
+
+/** Moves dots that share one spot apart, evenly around it and just touching. */
+function spreadOverlappingDots(dots) {
+  const dotsBySpot = new Map();
+  for (const dot of dots) {
+    const spot = `${Math.round(dot.x)},${Math.round(dot.y)}`;
+    dotsBySpot.set(spot, [...(dotsBySpot.get(spot) || []), dot]);
+  }
+  for (const sharing of dotsBySpot.values()) {
+    if (sharing.length === 1) continue;
+    const spread = SATELLITE_DOT_RADIUS / Math.sin(Math.PI / sharing.length);
+    sharing.forEach((dot, index) => {
+      const angle = 2 * Math.PI * index / sharing.length;
+      dot.x += spread * Math.cos(angle);
+      dot.y += spread * Math.sin(angle);
+    });
+  }
+}
 
 /** Draws the satellites as seen from the antenna, looking up with north at the top.
     A satellite straight overhead is at the centre; one on the horizon is on the outer
-    ring; its compass bearing is its direction from the centre. */
-function drawSkyPlot(satellites) {
+    ring; its compass bearing is its direction from the centre.
+    Approximate directions are rounded, so several satellites can land on one spot.
+    Those are set side by side around it, so that every label can be read. */
+function drawSkyPlot(satellites, isApproximate) {
   const radiusAt = elevation => SKY_PLOT_RADIUS * (90 - elevation) / 90;
   const parts = [];
   for (const elevation of [0, 30, 60]) {
@@ -1972,13 +1996,17 @@ function drawSkyPlot(satellites) {
   // Satellites with no known direction yet (just picked up) can't be placed. Those
   // the fix uses are drawn last, so they sit on top where dots overlap.
   const placed = satellites.filter(satellite => satellite.elevation !== null && satellite.azimuth !== null && satellite.elevation >= 0)
-    .sort((a, b) => a.used - b.used);
+    .sort((a, b) => a.used - b.used)
+    .map(satellite => {
+      const distance = radiusAt(satellite.elevation), bearing = satellite.azimuth * DEGREES;
+      return { ...satellite, x: distance * Math.sin(bearing), y: -distance * Math.cos(bearing) };
+    });
+  if (isApproximate) spreadOverlappingDots(placed);
   for (const satellite of placed) {
-    const distance = radiusAt(satellite.elevation), bearing = satellite.azimuth * DEGREES;
     const dot = makeSvg('g', {
       class: satellite.used ? 'satellite used' : 'satellite',
-      transform: `translate(${(distance * Math.sin(bearing)).toFixed(1)} ${(-distance * Math.cos(bearing)).toFixed(1)})`,
-    }, makeSvg('circle', { r: 9 }));
+      transform: `translate(${satellite.x.toFixed(1)} ${satellite.y.toFixed(1)})`,
+    }, makeSvg('circle', { r: SATELLITE_DOT_RADIUS }));
     const label = makeSvg('text', {});
     label.textContent = (SATELLITE_SYSTEM_LETTERS[satellite.system] || '') + (satellite.number ?? '');
     dot.append(label);
@@ -1987,7 +2015,7 @@ function drawSkyPlot(satellites) {
   const plot = byId('sky-plot');
   plot.replaceChildren(...parts);
   const usedCount = placed.filter(satellite => satellite.used).length;
-  plot.setAttribute('aria-label', `Plot of the sky showing ${placed.length} satellite${placed.length === 1 ? '' : 's'}, ${usedCount} used for the fix. The table below lists them.`);
+  plot.setAttribute('aria-label', `Plot of the sky showing ${placed.length} satellite${placed.length === 1 ? '' : 's'}, ${usedCount} used for the fix.${isApproximate ? ' Directions are approximate.' : ''} The table below lists them.`);
 }
 
 /** A satellite's signal-to-noise figure, with a word for how good it is. The figure is C/N₀:
@@ -2037,12 +2065,18 @@ function showGpsDetails(gps) {
     ['GPS time good to about', formatDuration(numberOrNull(gps.timeErrorSeconds))],
   ]);
 
-  drawSkyPlot(satellites);
+  // Set on the server, and only when it hides the position
+  const isApproximate = gps.directions === 'approximate';
+  byId('directions-note').textContent = isApproximate ? 'Directions are deliberately approximate, because this server hides its position.'
+    : gps.directions === 'withheld' ? 'Directions are left out, because this server hides its position.' : '';
+  const formatDirection = degrees => degrees === null ? NO_VALUE : `${isApproximate ? 'about ' : ''}${Math.round(degrees)}°`;
+
+  drawSkyPlot(satellites, isApproximate);
   fillTable(byId('satellite-table'), satellites.map(satellite => [
     `${satellite.system} ${satellite.number ?? ''}`.trim(),
     satellite.used ? 'Yes' : 'No',
-    satellite.elevation === null ? NO_VALUE : `${Math.round(satellite.elevation)}°`,
-    satellite.azimuth === null ? NO_VALUE : `${Math.round(satellite.azimuth)}°`,
+    formatDirection(satellite.elevation),
+    formatDirection(satellite.azimuth),
     describeSignal(satellite.signal),
   ]));
 }

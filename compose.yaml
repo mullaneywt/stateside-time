@@ -11,7 +11,8 @@ services:
     # so one address is allowed half the server's connections here.
     command: ["--per-client", "64"]
     environment:
-      # "yes" keeps the GPS receiver's position off the page's Time source view.
+      # "yes" keeps the GPS receiver's position off the page's Time source view, and makes
+      # the satellites' directions approximate.
       # It is set here on the server, and nothing in the browser can change it.
       HIDE_POSITION: ${HIDE_POSITION:-no}
     ports:
@@ -21,6 +22,8 @@ services:
       # (stateside-time-status.service). The folder is mounted, not the files,
       # because each file is replaced every time it is written.
       - /run/stateside-time:/status:ro
+      # With HIDE_POSITION, holds the secret that makes satellite directions approximate; keep this
+      - private_state:/state
     read_only: true
     user: "10001:10001"
     cap_drop:
@@ -57,5 +60,6 @@ services:
     mem_limit: 128m
 
 volumes:
+  private_state:
   caddy_data:
   caddy_config:

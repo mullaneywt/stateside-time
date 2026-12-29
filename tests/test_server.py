@@ -9,6 +9,8 @@ when it was read, is made up. The latitude and longitude of exactly 0 are what t
 
 The cases the Pi was not in (no fix, no satellites) are made here by changing its reports.
 """
+import contextlib
+import io
 import json
 import os
 import sys
@@ -62,8 +64,9 @@ class ChronyOutput(unittest.TestCase):
 
 
 class GpsOutput(unittest.TestCase):
-    def tearDown(self):
-        server.HIDE_POSITION = False
+    def setUp(self):
+        self.addCleanup(setattr, server, "HIDE_POSITION", False)
+        self.addCleanup(setattr, server, "DIRECTION_SECRET", None)
 
     def test_fix_and_satellites(self):
         details = server.gps_details(pi_output("gps"))
@@ -114,6 +117,87 @@ class GpsOutput(unittest.TestCase):
             self.assertIsNone(details["position"])
             for secret in ("12.5", "45.25", "ecef"):
                 self.assertNotIn(secret, json.dumps(details))
+
+
+    def hidden_details(self, reports=None, secret=b"s" * 32):
+        server.HIDE_POSITION, server.DIRECTION_SECRET = True, secret
+        return server.gps_details(reports or pi_output("gps"))
+
+    def test_directions_are_exact_when_position_is_shown(self):
+        details = server.gps_details(pi_output("gps"))
+        self.assertEqual(details["directions"], "exact")
+        self.assertEqual([(satellite["elevation"], satellite["azimuth"]) for satellite in details["satellites"][:3]],
+                         [(5, 0), (10, 23), (15, 46)])
+
+    def test_hidden_position_makes_directions_approximate(self):
+        exact = server.gps_details(pi_output("gps"))["satellites"]
+        details = self.hidden_details()
+        self.assertEqual(details["directions"], "approximate")
+        for before, after in zip(exact, details["satellites"], strict=True):
+            if before["elevation"] is None:
+                self.assertEqual((after["elevation"], after["azimuth"]), (None, None))
+                continue
+            self.assertIn(after["elevation"], range(0, 91, 15))
+            self.assertIn(after["azimuth"], range(0, 360, 15))
+            # never off by more than the shift and the rounding together
+            self.assertLessEqual(abs(after["elevation"] - before["elevation"]), 17.5)
+            self.assertLessEqual(abs((after["azimuth"] - before["azimuth"] + 180) % 360 - 180), 17.5)
+
+    def test_shifts_depend_only_on_the_secret_and_the_satellite(self):
+        first = self.hidden_details()["satellites"]
+        self.assertEqual(first, self.hidden_details()["satellites"])
+        self.assertNotEqual(first, self.hidden_details(secret=b"t" * 32)["satellites"])
+        server.DIRECTION_SECRET = b"s" * 32
+        directions = {server.approximate_direction(f"GPS {number}", 37.5, 97.5) for number in range(1, 33)}
+        # Halfway between multiples of 15, so different shifts must round to all four corners
+        self.assertEqual(directions, {(30, 90), (30, 105), (45, 90), (45, 105)})
+
+    def test_directions_at_the_limits(self):
+        server.DIRECTION_SECRET = b"s" * 32
+        for number in range(1, 100):
+            for elevation in (-90, -1, 0, 89, 90):
+                for azimuth in (0, 1, 359, 360):
+                    shown = server.approximate_direction(f"GPS {number}", elevation, azimuth)
+                    self.assertIn(shown[0], range(0, 91, 15))
+                    self.assertIn(shown[1], range(0, 360, 15))
+
+    def test_hidden_position_without_a_secret_leaves_directions_out(self):
+        details = self.hidden_details(secret=None)
+        self.assertEqual(details["directions"], "withheld")
+        self.assertEqual({(satellite["elevation"], satellite["azimuth"]) for satellite in details["satellites"]},
+                         {(None, None)})
+
+    def test_hidden_position_coarsens_figures_worked_out_from_directions(self):
+        details = self.hidden_details(changed_gps_reports({"lat": -33.5, "lon": 20.25, "eph": 4.5, "ept": 0.0123}))
+        self.assertEqual((details["horizontalDilution"], details["timeErrorSeconds"]), (3, 0.01))
+        self.assertIsNone(details["positionDilution"])
+        self.assertIsNone(details["horizontalErrorMeters"])
+
+
+class DirectionSecret(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_is_made_once_and_kept_private(self):
+        secret = server.load_direction_secret(self.folder)
+        self.assertEqual(len(secret), 32)
+        self.assertEqual(server.load_direction_secret(self.folder), secret)
+        self.assertEqual([path.name for path in self.folder.iterdir()], ["direction-secret"])
+        if os.name == "posix":
+            self.assertEqual((self.folder / "direction-secret").stat().st_mode & 0o777, 0o600)
+
+    def test_damaged_secret_is_replaced(self):
+        (self.folder / "direction-secret").write_bytes(b"")
+        (self.folder / "direction-secret.new").write_bytes(b"left by a power cut")
+        self.assertEqual(len(server.load_direction_secret(self.folder)), 32)
+
+    def test_nowhere_to_keep_it(self):
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertIsNone(server.load_direction_secret(None))
+            self.assertIsNone(server.load_direction_secret(self.folder / "missing"))
+        self.assertEqual(log.getvalue().count("directions are left out"), 2)
 
 
 class StatusFiles(unittest.TestCase):

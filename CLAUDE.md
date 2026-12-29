@@ -74,7 +74,9 @@ In practice:
   Downloading something new needs the owner's go-ahead first.
 - The "Time source" page shows the GPS position by default. `--hide-position` (or
   `HIDE_POSITION=yes`) removes it on the server; it must never become something a
-  visitor can switch from the browser.
+  visitor can switch from the browser. Hiding also makes satellite directions approximate, with
+  shifts that never change (changing ones average out). Before adding any GPS figure to
+  `/api/status`, ask whether it helps work the position out.
 - gpsd, like chrony, runs on the host. The container reads the `gps` and `sources`
   files that `stateside-time-status.service` writes beside `tracking`.
 - The server has no login and no encryption of its own, by design. It is for a trusted
