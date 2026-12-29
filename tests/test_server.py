@@ -130,18 +130,25 @@ class GpsOutput(unittest.TestCase):
                          [(5, 0), (10, 23), (15, 46)])
 
     def test_hidden_position_makes_directions_approximate(self):
-        exact = server.gps_details(pi_output("gps"))["satellites"]
         details = self.hidden_details()
         self.assertEqual(details["directions"], "approximate")
-        for before, after in zip(exact, details["satellites"], strict=True):
-            if before["elevation"] is None:
-                self.assertEqual((after["elevation"], after["azimuth"]), (None, None))
-                continue
-            self.assertIn(after["elevation"], range(0, 91, 15))
-            self.assertIn(after["azimuth"], range(0, 360, 15))
-            # never off by more than the shift and the rounding together
-            self.assertLessEqual(abs(after["elevation"] - before["elevation"]), 17.5)
-            self.assertLessEqual(abs((after["azimuth"] - before["azimuth"] + 180) % 360 - 180), 17.5)
+        self.assertEqual(len(details["satellites"]), 18)
+        for satellite in details["satellites"]:
+            self.assertIn(satellite["elevation"], (None, *range(0, 91, 15)))
+            self.assertIn(satellite["azimuth"], (None, *range(0, 360, 15)))
+        for number in range(1, 100):  # never off by more than the shift and the rounding together
+            elevation, azimuth = server.approximate_direction(f"GPS {number}", 40, 3)
+            self.assertLessEqual(abs(elevation - 40), 17.5)
+            self.assertLessEqual(abs((azimuth - 3 + 180) % 360 - 180), 17.5)
+
+    def test_hidden_position_gives_no_hint_of_satellite_numbers(self):
+        for secret in (b"s" * 32, None):
+            details = self.hidden_details(secret=secret)
+            self.assertEqual({satellite["number"] for satellite in details["satellites"]}, {None})
+            # The order gpsd lists them in must make no difference to what is sent
+            sky = json.loads(pi_output("gps").splitlines()[-1])
+            backwards = changed_gps_reports(sky_changes={"satellites": sky["satellites"][::-1]})
+            self.assertEqual(details, self.hidden_details(backwards, secret=secret))
 
     def test_shifts_depend_only_on_the_secret_and_the_satellite(self):
         first = self.hidden_details()["satellites"]

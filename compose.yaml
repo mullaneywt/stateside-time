@@ -11,8 +11,8 @@ services:
     # so one address is allowed half the server's connections here.
     command: ["--per-client", "64"]
     environment:
-      # "yes" keeps the GPS receiver's position off the page's Time source view, and makes
-      # the satellites' directions approximate.
+      # "yes" keeps the GPS receiver's position off the page's Time source view, leaves
+      # out satellite numbers and makes their directions approximate.
       # It is set here on the server, and nothing in the browser can change it.
       HIDE_POSITION: ${HIDE_POSITION:-no}
     ports:

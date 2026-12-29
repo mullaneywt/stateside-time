@@ -32,8 +32,8 @@ server, the page takes its time from Cloudflare instead.
 - The server has no login and no encryption. Keep it on your home network.
 - When the Pi gives the time, a "Time source" link shows what chrony and the GPS
   receiver report, with a plot of the satellites overhead. It shows the receiver's
-  position unless the server is started with `--hide-position`, which also makes the
-  satellites' directions approximate. That still gives away the area (see `SETUP.md`).
+  position unless the server is started with `--hide-position`, which also leaves
+  out satellite numbers and makes their directions approximate. That still gives away the area (see `SETUP.md`).
 - On the Pi, set `time-source` to `local` in `index.html` (see `SETUP.md`).
 
 ## Licence

@@ -1893,7 +1893,8 @@ function showCurrentPage() {
      sources    every time source chrony is watching
      gps        the receiver's fix, its position (unless the server is set to hide it),
                 and the satellites in view. With the position hidden, the server also
-                makes their directions approximate, or withholds them
+                leaves out their numbers, and makes their directions approximate
+                or withholds them
 
    The reply is not trusted. Every number is checked, text is stripped to plain
    characters, and everything reaches the page as text, never as markup. */
@@ -2069,8 +2070,8 @@ function showGpsDetails(gps) {
 
   // Set on the server, and only when it hides the position
   const isApproximate = gps.directions === 'approximate';
-  byId('directions-note').textContent = isApproximate ? 'Directions are deliberately approximate, because this server hides its position.'
-    : gps.directions === 'withheld' ? 'Directions are left out, because this server hides its position.' : '';
+  byId('directions-note').textContent = isApproximate ? 'Directions are deliberately approximate and satellite numbers are left out, because this server hides its position.'
+    : gps.directions === 'withheld' ? 'Directions and satellite numbers are left out, because this server hides its position.' : '';
   const formatDirection = degrees => degrees === null ? NO_VALUE : `${isApproximate ? 'about ' : ''}${Math.round(degrees)}°`;
 
   drawSkyPlot(satellites, isApproximate);

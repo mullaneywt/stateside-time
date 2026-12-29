@@ -64,8 +64,8 @@ NO_DETAILS = {"tracking": None, "sources": None, "gps": None}
 STATUS_FILE = None     # set by --status-file: where the host writes `chronyc -n -c tracking`
 HIDE_POSITION = False  # set by --hide-position: leave the GPS position out of /api/status
 
-# With the position hidden, satellite directions are made approximate, because exact ones
-# can be worked back to the position. See approximate_direction.
+# With the position hidden, satellite directions are made approximate and satellite numbers
+# are left out, because they can be worked back to the position. See approximate_direction.
 DIRECTION_OFFSET = 10    # degrees: the most a direction is shifted either way
 DIRECTION_ROUNDING = 15  # degrees: shifted directions are then rounded to a multiple of this
 DIRECTION_SECRET = None  # random bytes that decide the shifts, kept in the --state-dir folder
@@ -431,6 +431,7 @@ def gps_details(text):
         azimuth = clean_number(satellite.get("az"), 0, 360) if elevation is not None else None
         if HIDE_POSITION:
             elevation, azimuth = approximate_direction(f"{system} {number}", elevation, azimuth)
+            number = None  # which satellites are overhead at a known time gives away the area
         satellites.append({
             "system": system,
             "number": number,
@@ -439,6 +440,14 @@ def gps_details(text):
             "signal": clean_number(satellite.get("ss"), 0, 100),       # signal to noise (C/N0) in dB-Hz
             "used": satellite.get("used") is True,                     # whether the fix uses it
         })
+
+    if HIDE_POSITION:
+        # gpsd lists satellites by number, so that order would hint at the numbers. This one
+        # depends only on what is shown.
+        satellites.sort(key=lambda satellite: [
+            (value is None, value or 0) for value in (
+                not satellite["used"], satellite["elevation"], satellite["azimuth"], satellite["signal"])
+        ] + [satellite["system"]])
 
     has_fix = fix.get("mode") in (2, 3)
     position, horizontal_error = fix_position(fix) if has_fix else (None, None)
@@ -644,8 +653,8 @@ def main():
     # The environment variable is for containers, where it is easier to set than an option.
     hide_by_default = os.environ.get("HIDE_POSITION", "").strip().lower() in ("1", "true", "yes", "on")
     parser.add_argument("--hide-position", action="store_true", default=hide_by_default,
-                    help="never send the GPS receiver's position to the page, and make the satellites' "
-                         "directions approximate (also switched on by HIDE_POSITION=yes in the environment)")
+                    help="never send the GPS receiver's position to the page, leave out satellite "
+                         "numbers and make their directions approximate (also switched on by HIDE_POSITION=yes in the environment)")
     # systemd sets STATE_DIRECTORY for a service that has a StateDirectory= line
     parser.add_argument("--state-dir", type=Path, metavar="FOLDER", default=os.environ.get("STATE_DIRECTORY") or None,
                     help="with --hide-position: a private, lasting folder for the secret that makes satellite "
