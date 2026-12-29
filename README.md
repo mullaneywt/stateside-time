@@ -36,7 +36,8 @@ server, the page takes its time from Cloudflare instead.
 - When the Pi gives the time, a "Time source" link shows what chrony and the GPS
   receiver report, with a plot of the satellites overhead. It shows the receiver's
   position unless the server is started with `--hide-position`, which also leaves
-  out satellite numbers and makes their directions approximate. That still gives away the area (see `SETUP.md`).
+  out satellite numbers and makes their directions approximate. That still gives away the area;
+  `--hide-position all` removes the satellites too (see `SETUP.md`).
 - On the Pi, set `time-source` to `local` in `index.html` (see `SETUP.md`).
 
 ## Licence
