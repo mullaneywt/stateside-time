@@ -353,11 +353,6 @@ class TimeSource(unittest.TestCase):
             self.assertEqual(server.chosen_time_source("lcoal"), "local")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-
 class LiveServer(unittest.TestCase):
     """Starts the real server on a spare port and sends it requests no browser would."""
 
@@ -444,3 +439,29 @@ class LiveServer(unittest.TestCase):
         count = server.REQUEST_MAX_BYTES // len(request) * 3
         last = b"GET /api/time HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
         self.assertEqual(self.send(request * count + last).count(b"HTTP/1.1 200 OK"), count + 1)
+
+    def test_refusals_are_plain_text_with_the_usual_headers(self):
+        # What the library refuses itself (other methods, unreadable request lines) must not
+        # come back as its own web page, which repeats part of the request.
+        for request in (b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                        b"<script>x</script> / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                        b"GET / HTTP/9.9\r\n\r\n",
+                        b"nonsense\r\n\r\n"):
+            reply = self.send(request)
+            self.assertNotIn(b"<", reply, request)
+            self.assertRegex(reply, rb"^(HTTP/1\.[01] )?[45]\d\d ", request)
+            if reply.startswith(b"HTTP/"):
+                # (Python 3.11 answers an unknown HTTP version in the 1991 form: text and no headers)
+                headers = reply.split(b"\r\n\r\n", 1)[0].lower()
+                self.assertIn(b"content-type: text/plain", headers, request)
+                self.assertIn(b"x-content-type-options: nosniff", headers, request)
+            self.assertFalse(reply.endswith(b"<still open>"), request)
+
+    def test_replies_are_not_for_other_sites(self):
+        for path in (b"/", b"/api/time", b"/api/status", b"/nothing"):
+            reply = self.send(b"GET " + path + b" HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            self.assertIn(b"cross-origin-resource-policy: same-origin", reply.split(b"\r\n\r\n", 1)[0].lower(), path)
+
+
+if __name__ == "__main__":
+    unittest.main()
