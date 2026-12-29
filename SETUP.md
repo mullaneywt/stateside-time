@@ -107,15 +107,21 @@ the directions out and says so in its log.
 
 ## Choosing the time source
 
-Near the top of `index.html`:
-
-    <meta name="time-source" content="auto">
+`TIME_SOURCE` says where the page takes its time from:
 
 - `auto`: use the server that delivered the page if it offers time, otherwise Cloudflare
 - `local`: only ever use the local server
 - `internet`: always use Cloudflare
 
-On the Pi, set this to `local`. With `auto`, a browser that can't get an answer from the
+On the Pi, set this to `local`:
+
+- In Docker, put `TIME_SOURCE=local` in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --time-source local` to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+If it isn't set, the `time-source` line near the top of `index.html` decides, and that says
+`auto`. A value the server doesn't recognize counts as `local`. With `auto`, a browser that can't get an answer from the
 Pi asks Cloudflare instead, which tells an outside company the page is in use and can show
 internet time when you meant GPS time. With `local`, the page says it couldn't reach the
 server and keeps the last good reading.
@@ -178,9 +184,30 @@ releases), reboot, and the warning goes away.
 
 The page is at `http://<pi address>:8080`. For a different port, put `HTTP_PORT=9000` (or
 any free port) in a file named `.env` beside `compose.yaml`; `.env.example` lists the
-settings. Set `time-source` to `local` in `index.html`
-before building, as described above. After changing `index.html` or `server.py`, run the
-`up -d --build` line again.
+settings. Put `TIME_SOURCE=local` there too, as described above. After changing `index.html`
+or `server.py`, run the `up -d --build` line again.
+
+### Updating
+
+To build the newest version from source, in the `stateside-time` folder:
+
+    git pull
+    sudo docker compose up -d --build
+
+If you once set `time-source` in `index.html` by hand, `git pull` may refuse to replace that
+file. Run `git checkout index.html` first, and put `TIME_SOURCE=local` in `.env` instead.
+
+Once a version is on Docker Hub (https://hub.docker.com/r/mullaneywt/stateside-time), you can
+download it instead of building:
+
+    git pull
+    sudo docker compose pull stateside-time
+    sudo docker compose up -d
+
+`STATESIDE_TIME_VERSION=0.1.0` in `.env` keeps to one version, or goes back to it.
+`sudo docker compose logs stateside-time` shows the version in its first line. If
+`stateside-time-status.service` has changed, copy it to `/etc/systemd/system/` again, then run
+`sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time-status`.
 
 ### HTTPS (optional)
 

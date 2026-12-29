@@ -4,13 +4,18 @@
 # line or in a file named .env beside this one (see .env.example).
 services:
   stateside-time:
+    # `docker compose pull` fetches the published image. `docker compose up -d --build`
+    # builds it from this folder instead, and then goes on using that until the next pull.
+    image: mullaneywt/stateside-time:${STATESIDE_TIME_VERSION:-latest}
     build: .
-    image: stateside-time
     restart: unless-stopped
     # Visitors who come through the HTTPS front end all arrive from its address,
     # so one address is allowed half the server's connections here.
     command: ["--per-client", "64"]
     environment:
+      # Where the page takes its time from: local (only this server), internet, or auto.
+      # Empty leaves the choice to the time-source line in index.html, which says auto.
+      TIME_SOURCE: ${TIME_SOURCE:-}
       # "yes" keeps the GPS receiver's position off the page's Time source view, leaves out
       # satellite numbers and makes their directions approximate. "all" removes everything
       # about the satellites as well.
