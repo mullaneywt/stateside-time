@@ -16,9 +16,10 @@ Each browser remembers its own list of cities. To go back to the starting list, 
   `stateside-time-status.service` passes the host's chrony status to the container.
 - `SETUP.md` is the Raspberry Pi guide.
 - `tools/check-personal-data.py` checks the files and the history for personal data, passwords and keys.
+- `tools/make-earth-picture.py` makes the globe's picture of the Earth. Only needed to change that picture.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
 - `tests/` checks how the server reads chrony's and gpsd's output. Run `python -m unittest discover tests`.
-- `THIRD-PARTY.txt` credits the map data and libraries embedded in the page.
+- `THIRD-PARTY.txt` credits the map data, picture and libraries embedded in the page.
 
 ## Try it
 

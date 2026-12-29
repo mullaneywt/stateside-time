@@ -57,6 +57,10 @@ MIT license, Kevin Roberts, https://github.com/kevinroberts/city-timezones
 ==== world-atlas / Natural Earth, and us-atlas / U.S. Census Bureau (map outlines)
 Map data is in the public domain; packages by Mike Bostock, ISC license.
 
-==== Natural Earth II with Shaded Relief (the picture of the Earth on the globe)
-Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
-Public domain. Shrunk to 2048 x 1024 and embedded in index.html.
+==== NASA Blue Marble: Next Generation (the picture of the Earth on the globe)
+Source: NASA Earth Observatory / Goddard Space Flight Center, image by Reto Stöckli.
+Public domain. NASA does not endorse this project.
+Downloaded from Wikimedia Commons, in a version modified by NordNordWest:
+https://commons.wikimedia.org/wiki/File:Blue_Marble_Next_Generation_%2B_topography_%2B_bathymetry.jpg
+The water is repainted in lighter blues and the picture shrunk to 2048 x 1024 by
+tools/make-earth-picture.py, then embedded in index.html.
