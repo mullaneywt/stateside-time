@@ -2424,6 +2424,10 @@ async function refreshSourceDetails() {
   const giveUpTimer = setTimeout(() => abort.abort(), 5 * SECOND);
   try {
     const response = await fetch(SOURCE_DETAILS_URL, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: abort.signal });
+    if (response.status === 403) { // the server doesn't know the name this page was opened under
+      setText(byId('source-problem'), `This server doesn’t show these details under the name “${location.hostname}”. Open the page by the server’s IP address, or add the name to ALLOWED_NAMES on the server (SETUP.md explains how).`);
+      return;
+    }
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const reply = objectOrNull(JSON.parse(await response.text()));
     if (!reply) throw new Error('Not a status reply');

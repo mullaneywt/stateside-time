@@ -105,6 +105,23 @@ deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the `
 line in the current `stateside-time.service`. If the server can't keep the secret, it leaves
 the directions out and says so in its log.
 
+## Names the Time source view works under
+
+The Time source view works when you open the page by IP address, by a single word (`timepi`),
+or by a name ending in `.local`, `.lan`, `.home`, `.internal`, `.home.arpa`, `.localdomain` or
+`.localhost`. In Docker, the HTTPS name in `SITE_ADDRESS` works too. Under any other name the
+clock still works, but the view says the name isn't allowed. This stops a website you visit from
+pointing its own name at the Pi and reading its position through your browser.
+
+To allow another name, such as `pi.example.com`:
+
+- In Docker, put `ALLOWED_NAMES=pi.example.com` in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --allow-names pi.example.com` to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+Put commas between several names. Allow only names you control.
+
 ## Choosing the time source
 
 `TIME_SOURCE` says where the page takes its time from:
