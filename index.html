@@ -133,6 +133,10 @@ button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .check-status p { margin: 0; }
 .check-status .check-detail { color: var(--muted-text); }
 #check-again { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; }
+/* Opens and closes the details on a phone; wider screens always show them. The padding makes it
+   an easy target, and the margins stop that from adding height. */
+#check-details-toggle { display: none; flex: none; border: 0; padding: 12px 0; margin-block: -12px; color: var(--muted-text); text-decoration: underline; text-underline-offset: 3px; }
+#check-details-toggle:hover { background: none; color: var(--text); }
 #check-again.checking svg { animation: spin-icon 1s linear infinite; }
 @keyframes spin-icon { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #check-again.checking svg { animation: none; } }
@@ -158,7 +162,7 @@ abbr { text-decoration: none; }
 .map-label time { display: block; font-size: 1.65em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .map-label time small { font-size: .55em; font-weight: 400; margin-left: .2em; }
 .map-label.tight { font-size: max(10px, 1.5cqw); } /* Arizona has little room */
-.map-label.tight small { display: none; }
+.map-label.tight small { display: block; margin-left: 0; line-height: 1; } /* so its AM / PM goes underneath */
 .map-note { margin: 12px 0 0; color: var(--muted-text); max-width: 70ch; }
 
 /* ---------- Zone and place lists (beside the map, and beside the globe) ---------- */
@@ -177,8 +181,11 @@ abbr { text-decoration: none; }
 /* ---------- World page: globe, search box, the user's own places ---------- */
 .world-layout { grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
 .globe-panel { order: 2; container-type: inline-size; }
-.globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; touch-action: pan-y; border-radius: 6px; scroll-margin-top: 12px; }
+.globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; border-radius: 6px; scroll-margin-top: 12px; }
 .globe-panel canvas.dragging { cursor: grabbing; }
+/* A finger on the globe turns it instead of scrolling the page, so on a touch screen the globe
+   is kept shorter than the window: there is always somewhere else to put a finger and scroll */
+@media (pointer: coarse) { .globe-panel canvas { height: min(640px, 100cqw, 80vh); } }
 .globe-panel .map-note { text-align: center; max-width: none; }
 
 .place-search { position: relative; margin-bottom: 8px; }
@@ -294,21 +301,33 @@ tbody th { font-weight: 700; }
   .zone-list.my-places { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); } /* its name and time share a line, so it needs more width */
   .zone-list li:first-child { border-top: 1px solid var(--divider); }
 }
-/* When the map itself is small, its labels show only hours and minutes */
-@container (max-width: 560px) { .map-label b, .map-label time small, .map-label .seconds { display: none; } .map-label time { font-size: 15px; } .map-label.tight time { font-size: 13px; } }
+/* When the map itself is small, its labels show only hours and minutes, with AM / PM underneath */
+@container (max-width: 560px) {
+  .map-label b, .map-label .seconds { display: none; }
+  .map-label time { font-size: 15px; }
+  .map-label.tight time { font-size: clamp(11px, 4cqw, 13px); }
+  .map-label time small { display: block; margin-left: 0; font-size: 10px; line-height: 1; }
+}
 @media (max-width: 620px) {
   /* The two large clocks stay side by side, at a size that leaves room for the rest of the
      page. Each is three rows (heading, time, date) shared between them (subgrid), so the
      times line up even if one heading needs two lines. */
   .clock-pair { grid-template-rows: repeat(3, auto); }
   .clock-pair > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  .clock-pair > div:first-child { padding-right: clamp(10px, 4vw, 20px); } /* as much as the other's, so both dates wrap alike */
   .clock-pair > div + div { padding-left: clamp(10px, 4vw, 20px); }
   .current-time { padding-block: 4px 16px; }
   .current-time h2 { align-self: end; font-size: .9375rem; }
   .large-clock { font-size: clamp(1.5rem, 8vw, 3rem); margin-block: 4px 6px; }
   .large-clock small { font-size: .5em; }
-  .large-date { font-size: .875rem; padding-right: 8px; text-wrap: balance; }
-  .check-status { margin-top: 16px; }
+  .large-date { font-size: .875rem; text-wrap: balance; }
+  /* The clock check is one short line, with the rest behind a "Details" button. When something
+     is wrong (needs-attention, set by showCheckResult) everything shows and that button goes. */
+  .check-status { flex-wrap: nowrap; gap: 8px 12px; margin-top: 14px; font-size: .875rem; }
+  .check-status:not(.is-open, .needs-attention) :is(.check-detail, #check-again) { display: none; }
+  .check-status:not(.needs-attention) #check-details-toggle { display: block; }
+  .check-status.is-open:not(.needs-attention) { flex-wrap: wrap; }
+  .check-status.is-open:not(.needs-attention) p { flex-basis: 100%; }
 }
 @media (max-width: 760px) {
   .daylight-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0 0; row-gap: 10px; }
@@ -325,6 +344,9 @@ tbody th { font-weight: 700; }
   nav a { font-size: clamp(.8125rem, 4.2vw, 1.15rem); }
   .preferences { gap: 8px clamp(8px, 3.3vw, 24px); }
   .preferences .segment span { padding-inline: clamp(5px, 2.2vw, 14px); font-size: .875rem; line-height: 1.6rem; }
+  /* The section's heading and its Map/Daylight switch share a line too */
+  .section-head { column-gap: 8px; }
+  .section-head .segment span { padding-inline: clamp(6px, 2.7vw, 14px); }
   .globe-panel .map-note { font-size: .875rem; text-wrap: balance; }
   #satellite-table { font-size: .9375rem; }
   #satellite-table :is(th, td) { white-space: normal; padding-right: 10px; }
@@ -380,10 +402,11 @@ tbody th { font-weight: 700; }
         <p class="large-date" id="utc-date"></p>
       </div>
     </div>
-    <div class="check-status">
+    <div class="check-status" id="check-status">
       <!-- check-verdict is what people see. check-announcer holds the same words for screen
            readers, and is only filled when the verdict is worth speaking (see reportVerdict). -->
       <p><span id="check-verdict">Checking your clock…</span><span class="visually-hidden" role="status" id="check-announcer"></span> <span class="check-detail" id="check-detail">Showing your device’s time for now.</span></p>
+      <button id="check-details-toggle" type="button" aria-expanded="false" aria-controls="check-detail">Details</button> <!-- phones only -->
       <button id="check-again" type="button" aria-label="Check again" title="Check again"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.6 13.8A7.8 7.8 0 1 1 17.6 6.6"/><path d="M18 2.6v4.2h-4.2"/></svg></button>
     </div>
   </section>
@@ -832,10 +855,9 @@ async function checkClock(quiet) {
     reportVerdict(quiet);
   } catch (failure) {
     console.warn('Time check failed:', failure);
-    setText(byId('check-verdict'), 'Couldn’t reach the time server.');
-    setText(byId('check-detail'), trueTimeMinusTicker === null ? 'Showing your device’s own time, which may be off. Trying again shortly.'
+    showCheckResult('Couldn’t reach the time server.', trueTimeMinusTicker === null ? 'Showing your device’s own time, which may be off. Trying again shortly.'
       : unverified ? 'Showing an estimate since this device woke or its clock changed. Trying again shortly.'
-      : 'Still using the last successful check.');
+      : 'Still using the last successful check.', true);
     if (!quiet) announce(byId('check-announcer'), 'Couldn’t reach the time server.');
     lastVerdictKind = 'failed';
   } finally {
@@ -853,7 +875,15 @@ const CLOSE_ENOUGH_MS = 100;
 // to screen readers only when the kind changes, not for every small drift.
 let lastVerdictKind = '';
 
-/** Writes the line under the clocks: how the device's clock compares, and how sure we are. */
+/** Writes the line under the clocks. A phone shows only the verdict, unless `needsAttention`
+    says that the time on screen, or the device's clock, may be badly wrong. */
+function showCheckResult(verdict, detail, needsAttention) {
+  setText(byId('check-verdict'), verdict);
+  setText(byId('check-detail'), detail);
+  byId('check-status').classList.toggle('needs-attention', needsAttention);
+}
+
+/** Works out what to say about how the device's clock compares, and how sure we are. */
 function reportVerdict(quiet) {
   let verdict, detail, kind;
   if (localServerStatus?.synced === false) {
@@ -886,8 +916,10 @@ function reportVerdict(quiet) {
       // "Accurate" only when the server gave its own error estimate; otherwise we only know how well we read it
       : `Time from the local server${localServerStatus.source ? `, synced to ${localServerStatus.source}` : ''}. ${localServerStatus.errorMs === null ? 'Read' : 'Accurate'} to within about ${within}.`;
   }
-  setText(byId('check-verdict'), verdict);
-  setText(byId('check-detail'), detail);
+  // Also when the server can't confirm its own clock, or this check was too rough to say much
+  const needsAttention = ['unsynced', 'fast minutes', 'slow minutes', 'far'].includes(kind)
+    || (localServerStatus !== null && !localServerStatus.synced) || uncertaintyMs >= 250;
+  showCheckResult(verdict, detail, needsAttention);
   if (!quiet || kind !== lastVerdictKind) announce(byId('check-announcer'), verdict);
   lastVerdictKind = kind;
 }
@@ -1990,8 +2022,21 @@ function turnGlobeTo(place) {
 
 // Dragging with mouse, finger or pen. `drag` holds where the drag began.
 let drag = null;
+
+/** Whether a mouse or touch position is on the globe itself, and not in the corners round it. */
+function isOnGlobe({ clientX, clientY }) {
+  const { left, top, width, height } = globeCanvas.getBoundingClientRect();
+  return Math.hypot(clientX - left - width / 2, clientY - top - height / 2) <= globeProjection.scale();
+}
+
+// A finger on the globe must not scroll the page as well. Only cancelling the touch as it
+// starts prevents that; the CSS way (touch-action) would cover the corners too.
+globeCanvas.addEventListener('touchstart', event => {
+  if (event.touches.length === 1 && isOnGlobe(event.touches[0])) event.preventDefault();
+}, { passive: false });
 globeCanvas.addEventListener('pointerdown', event => {
   if (event.button) return; // main button only
+  if (event.pointerType === 'touch' && !isOnGlobe(event)) return; // this finger is scrolling the page
   stopGlide();
   drag = { x: event.clientX, y: event.clientY, rotation: globeRotation.slice() };
   globeCanvas.setPointerCapture(event.pointerId); // keep receiving moves even outside the canvas
@@ -2488,6 +2533,11 @@ document.querySelectorAll('input[name=theme]').forEach(input => {
 });
 
 byId('check-again').addEventListener('click', () => checkClock());
+byId('check-details-toggle').addEventListener('click', ({ currentTarget: toggle }) => {
+  const isOpen = byId('check-status').classList.toggle('is-open');
+  toggle.setAttribute('aria-expanded', isOpen);
+  toggle.textContent = isOpen ? 'Hide details' : 'Details';
+});
 
 // When to recheck the time without being asked: on a timer (recheckIfStale decides whether
 // a check is due), when the page comes back into view, and when the network returns.
