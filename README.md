@@ -5,6 +5,9 @@ every U.S. time zone on a map, and a World Time page with a globe and your own l
 of cities. It checks your device's clock against a time server and tells you how far
 off it is.
 
+Each browser remembers its own list of cities. To go back to the starting list, type
+`reset` in the World Time search box and press Enter.
+
 - `index.html` is the whole page. It has no build step and works offline once loaded.
 - `server.py` serves the page and the time from a machine with a good clock, such as a
   Raspberry Pi with a GPS receiver. It needs only Python 3.

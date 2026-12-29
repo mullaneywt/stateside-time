@@ -1324,10 +1324,35 @@ const offsetByPlace = new WeakMap();
 
 function savePlaces() {
   try { localStorage.setItem('places', JSON.stringify(myPlaces)); } catch {}
+  showChangedPlaces();
+}
+
+/** Puts myPlaces on the page after it has changed. */
+function showChangedPlaces() {
   rebuildWorldLists();
   lastRenderedMinute = null; // makes render() refresh everything, not only the seconds
   render();
 }
+
+/** Goes back to the starting list. The saved list is deleted, not replaced by a copy of the
+    starting list, so that this browser also gets any later change to the starting list. */
+function resetPlaces() {
+  try { localStorage.removeItem('places'); } catch {}
+  myPlaces = defaultPlaces();
+  showChangedPlaces();
+  announce(byId('list-announcer'), 'Your list is back to the starting places.');
+}
+
+/** Takes the list from storage again. Needed when this tab's copy may be out of date;
+    otherwise its next change would write the old list back over the newer one. */
+function reloadPlaces() {
+  myPlaces = loadPlaces();
+  showChangedPlaces();
+}
+// Another tab changed or deleted the list (the key is null when everything was cleared)
+window.addEventListener('storage', event => { if (event.key === 'places' || event.key === null) reloadPlaces(); });
+// The Back button can bring this page back just as it was, having missed changes made since
+window.addEventListener('pageshow', event => { if (event.persisted) reloadPlaces(); });
 
 function addPlace(place) {
   const announcer = byId('list-announcer');
@@ -1429,13 +1454,20 @@ function updateWorldList(atMs) {
 /* ---------- 11. Search box ----------
    A text box with a drop-down list of matches, following the ARIA "combobox" pattern:
    focus stays in the box, the arrow keys move a highlight through the list, and
-   aria-activedescendant tells screen readers which entry is highlighted. */
+   aria-activedescendant tells screen readers which entry is highlighted.
+
+   Typing the word "reset" and pressing Enter puts the list of places back to the starting
+   list. This is deliberately not shown on the page; README.md mentions it. */
 
 const searchBox = byId('place-search-box'), resultsList = byId('place-search-results');
 let searchResults = [];      // the index entries now shown
 let highlightedResult = 0;   // position in searchResults of the highlighted one
 
+/** Whether the box holds exactly the word "reset", in any case. No city has that name. */
+const isResetTyped = () => normalizeForSearch(searchBox.value) === 'reset';
+
 function showSearchResults() {
+  if (isResetTyped()) { searchResults = []; return closeSearchResults(); } // no "No match" for a word that works
   searchResults = searchPlaces(searchBox.value);
   highlightedResult = 0;
   const hasQuery = normalizeForSearch(searchBox.value) !== '';
@@ -1490,6 +1522,11 @@ searchBox.addEventListener('focus', () => {
 searchBox.addEventListener('blur', closeSearchResults);
 searchBox.addEventListener('keydown', event => {
   if (event.key === 'Escape') return closeSearchResults();
+  if (event.key === 'Enter' && isResetTyped()) {
+    event.preventDefault();
+    searchBox.value = '';
+    return resetPlaces();
+  }
   if (event.key === 'ArrowDown' && resultsList.hidden && searchBox.value) return showSearchResults(); // reopen after Escape
   if (resultsList.hidden || !searchResults.length) return;
   if (event.key === 'Enter') {
