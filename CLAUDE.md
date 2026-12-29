@@ -106,8 +106,8 @@ In practice:
   Pi: `stateside-time.service` (the setup without Docker), HTTPS, `HIDE_POSITION`, and
   `tools/pi-check.sh`.
 - That Pi's gpsd reports latitude and longitude as exactly 0. `server.py` then works the
-  position out from gpsd's ECEF figures; that is tested with made-up figures only, and not
-  yet seen to give the right place on the Pi.
+  position out from gpsd's ECEF figures; the sum agrees with the Pi's own `gpsmon`
+  to under a centimetre, but the page itself has not yet been seen doing it on the Pi.
 - No fix, no satellites, and an unplugged receiver are tested only by altering the Pi's
   output (`tests/`), not by unplugging anything. Other receivers and gpsd versions are untested.
 - The timing jitter added by the HTTPS front end has not been measured.
