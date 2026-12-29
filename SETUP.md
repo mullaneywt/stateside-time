@@ -116,6 +116,12 @@ clock is synchronized. The same happens if the file stops being refreshed for 45
     sudo docker compose up -d --build
     sudo docker compose ps                  # should say "healthy" after half a minute
 
+If Docker warns "Your kernel does not support memory limit capabilities", the container
+still starts and works; only its memory cap is not enforced. Raspberry Pi OS leaves that
+kernel feature off. To turn it on, add ` cgroup_enable=memory cgroup_memory=1` to the end
+of the single line in `/boot/firmware/cmdline.txt` (`/boot/cmdline.txt` on older
+releases), reboot, and the warning goes away.
+
 The page is at `http://<pi address>:8080`. For a different port, put `HTTP_PORT=9000` (or
 any free port) in a file named `.env` beside `compose.yaml`; `.env.example` lists the
 settings. Set `time-source` to `local` in `index.html`
