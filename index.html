@@ -245,6 +245,11 @@ abbr { text-decoration: none; }
 
 /* The sky plot: rings for the horizon, 30° and 60° up; one dot per satellite */
 .sky-plot { margin: 0; }
+/* Says that the server hides some or all of the data. It sits above the plot when there are
+   satellites to see, and across the middle of it when there are none. */
+.hidden-data-banner { margin: 0 0 8px; padding: 8px 12px; background: var(--text); color: var(--page-background); font-weight: 700; text-align: center; text-wrap: balance; }
+.sky-plot.is-empty .sky-outline { position: relative; }
+.sky-plot.is-empty .hidden-data-banner { position: absolute; inset-inline: 0; top: 50%; transform: translateY(-50%); margin: 0; padding-block: 14px; }
 .sky-plot svg { display: block; width: 100%; height: auto; }
 .sky-plot figcaption { margin-top: 8px; color: var(--muted-text); font-size: .875rem; }
 .sky-plot .sky-ring, .sky-plot .sky-axis { fill: none; stroke: var(--divider); stroke-width: 1; }
@@ -423,16 +428,18 @@ tbody th { font-weight: 700; }
     <h3>GPS receiver</h3>
     <p id="gps-missing-note" hidden>No GPS data. The server reads it from gpsd; SETUP.md explains how to set that up.</p>
     <div class="source-layout" id="gps-details">
-      <!-- Hidden, like the table below, when the server gives nothing about the satellites -->
       <figure class="sky-plot" id="sky-figure">
-        <!-- The label is rewritten by the script to say how many satellites are shown -->
-        <svg id="sky-plot" viewBox="-124 -124 248 248" role="img" aria-label="Plot of the satellites overhead"></svg>
-        <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. Filled dots are satellites used for the fix. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.
-          <!-- Filled only when the server hides the position, to say what it does to the directions -->
-          <strong id="directions-note"></strong></figcaption>
+        <div class="sky-outline">
+          <!-- Shown only when the server's settings hide data; the script writes what is hidden -->
+          <p class="hidden-data-banner" id="hidden-data-banner" hidden></p>
+          <!-- The label is rewritten by the script to say how many satellites are shown -->
+          <svg id="sky-plot" viewBox="-124 -124 248 248" role="img" aria-label="Plot of the satellites overhead"></svg>
+        </div>
+        <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. <span id="satellite-key">Filled dots are satellites used for the fix. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.</span></figcaption>
       </figure>
       <dl class="facts" id="gps-facts"></dl>
     </div>
+    <!-- Hidden, headings and all, when the server gives nothing about the satellites -->
     <div class="table-scroller" id="satellite-scroller" tabindex="0" role="region" aria-label="Satellites in view">
       <table id="satellite-table">
         <thead><tr><th scope="col">Satellite</th><th scope="col">Used for fix</th><th scope="col">Height above horizon</th><th scope="col">Compass bearing</th><th scope="col">Signal to noise (C/N₀)</th></tr></thead>
@@ -2114,10 +2121,10 @@ function describeSignal(signal) {
 /** Shows the GPS part: the facts, the sky plot and the satellite table. */
 function showGpsDetails(gps) {
   byId('gps-missing-note').hidden = gps !== null;
-  // The server can be set to give nothing about the satellites; no plot or table is left then
+  // The server can be set to give nothing about the satellites. Only an empty plot is left
+  // then, with a banner across it that says why.
   const satellitesRemoved = gps !== null && gps.directions === 'removed';
   byId('gps-details').hidden = gps === null;
-  byId('sky-figure').hidden = satellitesRemoved;
   byId('satellite-scroller').hidden = gps === null || satellitesRemoved;
   if (gps === null) return;
 
@@ -2154,11 +2161,22 @@ function showGpsDetails(gps) {
 
   // Set on the server, and only when it hides the position
   const isApproximate = gps.directions === 'approximate';
-  byId('directions-note').textContent = isApproximate ? 'Directions are deliberately approximate and satellite numbers are left out, because this server hides its position.'
-    : gps.directions === 'withheld' ? 'Directions and satellite numbers are left out, because this server hides its position.' : '';
+  const hiddenDataMessages = {
+    approximate: 'Exact data hidden by this server’s settings. Directions are approximate.',
+    withheld: 'Satellite directions hidden by this server’s settings',
+    removed: 'Satellite data hidden by this server’s settings',
+  };
+  const banner = byId('hidden-data-banner');
+  banner.textContent = hiddenDataMessages[gps.directions] || '';
+  banner.hidden = !banner.textContent;
+  // With nothing to plot, the banner goes across the middle and the key to the dots is left out
+  const isPlotHidden = satellitesRemoved || gps.directions === 'withheld';
+  byId('sky-figure').classList.toggle('is-empty', isPlotHidden);
+  byId('satellite-key').hidden = isPlotHidden;
   const formatDirection = degrees => degrees === null ? NO_VALUE : `${isApproximate ? 'about ' : ''}${Math.round(degrees)}°`;
 
   drawSkyPlot(satellites, isApproximate);
+  if (isPlotHidden) byId('sky-plot').setAttribute('aria-label', 'Empty outline of the sky');
   fillTable(byId('satellite-table'), satellites.map(satellite => [
     `${satellite.system} ${satellite.number ?? ''}`.trim(),
     satellite.used ? 'Yes' : 'No',
