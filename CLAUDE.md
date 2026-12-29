@@ -129,4 +129,6 @@ history.
 - No fix, no satellites, and an unplugged receiver are tested only by altering the Pi's
   output (`tests/`), not by unplugging anything. Other receivers and gpsd versions are untested.
 - The timing jitter added by the HTTPS front end has not been measured.
-- No sleep/wake test on a real phone.
+- The owner has used the page on a real Android phone (Chrome, 360 CSS pixels wide, 2026-12-29).
+  The phone layout changes made after that were checked only in desktop Chromium imitating phones
+  320 to 412 pixels wide. No iPhone, and no sleep/wake test on a real phone.
