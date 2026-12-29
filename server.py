@@ -2,7 +2,7 @@
 """Serves the Stateside Time page and this machine's clock. Standard library only.
 
     python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
-                      [--time-source auto|local|internet]
+                      [--time-source auto|local|internet] [--status-page yes|no]
                       [--hide-position [yes|all]] [--state-dir FOLDER]
                       [--allow-names NAME[,NAME...]]
                       [--version]
@@ -20,7 +20,8 @@ What it serves, and nothing else:
     /  and  /index.html    the page (index.html beside this file)
     /api/time              this machine's clock and whether it is synchronized, as JSON
     /api/status            what chrony and the GPS receiver report, as JSON, for the
-                           page's "Time source" view
+                           page's "Time source" view. Not served with --status-page no
+                           or --time-source internet
 
 How this file is laid out:
     1. Settings
@@ -35,6 +36,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import math
@@ -47,6 +49,7 @@ import subprocess
 import sys
 import threading
 import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -58,6 +61,13 @@ STATUS_EVERY = 10      # seconds between clock status checks
 STATUS_MAX_AGE = 45    # older than this, the status is reported as unknown
 MAX_CONNECTIONS = 128  # in total
 MAX_PER_CLIENT = 16    # from one address
+# One request (its first line and its headers) must arrive within this many seconds and be no
+# bigger than this. A browser's request is a few hundred bytes and arrives at once. Without
+# these, one client could keep its connections open for ever by sending a byte now and then,
+# or fill the memory with megabytes of headers. See RequestReader.
+REQUEST_SECONDS = 20
+REQUEST_MAX_BYTES = 32 * 1024
+IDLE_SECONDS = 10      # how long a connection may stay silent, waiting for bytes either way
 # What /api/time reports about the clock when this machine can't tell:
 #   synced   True, False, or None for "can't tell"
 #   source   what the clock is synchronized to ("PPS", "GPS", an address)
@@ -78,13 +88,21 @@ privacy_level = HIDE_NOTHING
 # are left out, because they can be worked back to the position. See approximate_direction.
 DIRECTION_OFFSET = 10    # degrees: the most a direction is shifted either way
 DIRECTION_ROUNDING = 15  # degrees: shifted directions are then rounded to a multiple of this
-DIRECTION_SECRET = None  # random bytes that decide the shifts, kept in the --state-dir folder
+# Random bytes that decide the shifts, kept in the --state-dir folder. Anyone who learns them
+# can undo the shifts, so they must stay private: never send, print or log them.
+OFFSET_SEED = None
+OFFSET_SEED_FILE = "offset-seed"
+OLD_OFFSET_SEED_FILE = "direction-secret"  # the file's first name: still found, and then renamed
 
 
 # Where the page takes its time from, set by --time-source or TIME_SOURCE. None leaves the
 # page's own setting (the "time-source" line near the top of index.html) as it is.
 TIME_SOURCES = ("auto", "local", "internet")
 time_source = None
+
+# Whether the page's "Time source" view and /api/status are offered, set by --status-page or
+# STATUS_PAGE. Never with the time source "internet". When not, chrony's sources and the GPS receiver aren't even read.
+status_page = True
 
 # Names ending in these exist only on a home or office network: nobody can register one on
 # the internet. See is_familiar_name for why that matters.
@@ -96,6 +114,9 @@ allowed_names = frozenset()  # further names, set by --allow-names or ALLOWED_NA
 
 # The line in index.html that says where the page takes its time from. SETUP.md explains the choices.
 TIME_SOURCE_LINE = re.compile(rb'<meta name="time-source" content="[^"]*">')
+
+# The line in index.html that says whether it offers the "Time source" view
+STATUS_PAGE_LINE = re.compile(rb'<meta name="status-page" content="[^"]*">')
 
 # The page is read once and kept until the file changes: (file stamp, contents, security policy)
 _page = (None, b"", "")
@@ -118,6 +139,8 @@ def page():
             data, lines_changed = TIME_SOURCE_LINE.subn(chosen_line, data, count=1)
             if not lines_changed:
                 print("index.html has no time-source line, so TIME_SOURCE has no effect", file=sys.stderr, flush=True)
+        if not status_page:  # only hides the link: what counts is that /api/status is gone
+            data = STATUS_PAGE_LINE.sub(b'<meta name="status-page" content="no">', data, count=1)
         scripts = " ".join(
             "'sha256-" + base64.b64encode(hashlib.sha256(code).digest()).decode() + "'"
             for code in re.findall(rb"<script>(.*?)</script>", data, re.S))
@@ -174,9 +197,12 @@ def parse_chrony(line, now):
     # chrony's own bound on the clock's error: the current offset, plus half the root
     # delay, plus the root dispersion
     error_seconds = abs(float(fields[SYSTEM_TIME_OFFSET])) + float(fields[ROOT_DELAY]) / 2 + float(fields[ROOT_DISPERSION])
+    if not math.isfinite(error_seconds):
+        # "nan" and "inf" count as numbers to float(), but can't be sent to the page as JSON
+        raise ValueError("chrony's figures are not finite")
     return {
         "synced": synced,
-        "source": fields[REFERENCE_NAME] if synced else None,
+        "source": clean_text(fields[REFERENCE_NAME]) if synced else None,
         "stratum": int(fields[STRATUM]) if synced else None,
         "errorMs": round(error_seconds * 1000, 3) if synced else None,
     }
@@ -238,7 +264,7 @@ def clean_number(value, low=-1e9, high=1e9):
     """Returns `value` as a number if it is one and lies between `low` and `high`, else None."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: a whole number of hundreds of digits
         return None
     return number if math.isfinite(number) and low <= number <= high else None
 
@@ -365,8 +391,8 @@ def fix_position(fix):
             clean_number(error, 0, 1e7))
 
 
-def load_direction_secret(folder):
-    """Returns the random secret behind the direction shifts, creating it on first use.
+def load_offset_seed(folder):
+    """Returns the random seed behind the direction shifts, creating it on first use.
 
     It is kept in a file because the shifts must stay the same across restarts: every new
     set of shifts gives an observer another sample to average, which wears the protection
@@ -375,25 +401,29 @@ def load_direction_secret(folder):
     if folder is None:
         print("No --state-dir given, so satellite directions are left out", file=sys.stderr, flush=True)
         return None
-    path = Path(folder) / "direction-secret"
+    path = Path(folder) / OFFSET_SEED_FILE
+    old_path = Path(folder) / OLD_OFFSET_SEED_FILE
     try:
+        if not path.exists() and old_path.exists():
+            # An install from before the file was renamed: keep its seed, so its shifts stay the same
+            old_path.replace(path)
         if path.exists():
-            secret = path.read_bytes()
-            if len(secret) == 32:
-                return secret
+            seed = path.read_bytes()
+            if len(seed) == 32:
+                return seed
         # Missing or damaged. Written under another name first, so that a power cut
-        # can't leave half a secret.
-        secret = secrets.token_bytes(32)
+        # can't leave half a seed.
+        seed = secrets.token_bytes(32)
         unfinished = path.with_suffix(".new")
         unfinished.unlink(missing_ok=True)
-        with open(os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as secret_file:
-            secret_file.write(secret)
-            secret_file.flush()
-            os.fsync(secret_file.fileno())
+        with open(os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as seed_file:
+            seed_file.write(seed)
+            seed_file.flush()
+            os.fsync(seed_file.fileno())
         unfinished.replace(path)
-        return secret
+        return seed
     except OSError as err:
-        print(f"Can't keep a secret in {folder}, so satellite directions are left out: {err}",
+        print(f"Can't keep the offset seed in {folder}, so satellite directions are left out: {err}",
               file=sys.stderr, flush=True)
         return None
 
@@ -401,13 +431,13 @@ def load_direction_secret(folder):
 def approximate_direction(satellite_name, elevation, azimuth):
     """Returns (elevation, azimuth) shifted and then rounded, for when the position is hidden.
 
-    Each satellite has its own two shifts, worked out from the secret and its name, so they
+    Each satellite has its own two shifts, worked out from the seed and its name, so they
     never change and can't be worked out from this public code. This makes locating the
     receiver harder, not impossible: SETUP.md says what is still given away.
     """
-    if DIRECTION_SECRET is None or elevation is None:
+    if OFFSET_SEED is None or elevation is None:
         return None, None
-    digest = hmac.new(DIRECTION_SECRET, satellite_name.encode(), hashlib.sha256).digest()
+    digest = hmac.new(OFFSET_SEED, satellite_name.encode(), hashlib.sha256).digest()
     # Two numbers spread evenly between -DIRECTION_OFFSET and +DIRECTION_OFFSET
     elevation_shift, azimuth_shift = (
         (int.from_bytes(part, "big") / 2 ** 64 * 2 - 1) * DIRECTION_OFFSET for part in (digest[:8], digest[8:16]))
@@ -443,6 +473,17 @@ def chosen_time_source(setting):
         print("TIME_SOURCE should be auto, local or internet. Treating it as local.", file=sys.stderr, flush=True)
         return "local"
     return setting
+
+
+def chosen_status_page(setting):
+    """Returns whether a STATUS_PAGE value asks for the "Time source" view. Empty means yes. A
+    value that isn't understood means no, so that a typing mistake can't reveal anything."""
+    setting = setting.strip().lower()
+    if setting in ("", "yes", "1", "true", "on"):
+        return True
+    if setting not in ("no", "0", "false", "off"):
+        print("STATUS_PAGE should be yes or no. Treating it as no.", file=sys.stderr, flush=True)
+    return False
 
 
 def gps_details(text):
@@ -541,7 +582,7 @@ def gps_details(text):
         "satellites": satellites,
         # how the satellites' directions are given: "exact", "approximate" or "withheld" (or
         # "removed", above, when nothing about the satellites is given)
-        "directions": "exact" if privacy_level == HIDE_NOTHING else "approximate" if DIRECTION_SECRET else "withheld",
+        "directions": "exact" if privacy_level == HIDE_NOTHING else "approximate" if OFFSET_SEED else "withheld",
         "positionHidden": privacy_level != HIDE_NOTHING,
         "position": position if privacy_level == HIDE_NOTHING else None,
     }
@@ -558,7 +599,7 @@ def source_details(tracking_line):
         if text:
             try:
                 details[part] = read(text)
-            except (IndexError, ValueError, TypeError, AttributeError):
+            except Exception:  # whatever is wrong with one program's output, the others are still shown
                 pass
     return details
 
@@ -566,12 +607,21 @@ def source_details(tracking_line):
 # ---------- 5. Handler ----------
 
 def chosen_names(setting):
-    """Returns the names in an ALLOWED_NAMES value, which are separated by commas or spaces."""
-    return frozenset(name.rstrip(".").lower() for name in re.split(r"[,\s]+", setting) if name.strip("."))
+    """Returns the names in an ALLOWED_NAMES value, which are separated by commas or spaces.
+    A port written after a name ("pi.example.com:8080") is dropped: names are allowed, whatever
+    the port, and with the port left on the name would never match."""
+    names = (re.sub(r":\d*$", "", name).rstrip(".").lower() for name in re.split(r"[,\s]+", setting))
+    return frozenset(name for name in names if name)
 
 
-def is_familiar_name(host_header):
-    """Whether a request used an address or name that belongs to this server.
+# What a Host header may look like: an IPv6 address in square brackets or a plain name or IPv4
+# address, then perhaps a colon and a port. Nothing before, between or after.
+HOST_HEADER = re.compile(r"(?:\[(?P<ipv6>[0-9a-f:.%]+)\]|(?P<name>[a-z0-9._-]+))(?::[0-9]*)?", re.ASCII)
+
+
+def is_familiar_name(host_headers):
+    """Whether a request used an address or name that belongs to this server. `host_headers`
+    is the list of its Host headers (normally one), or None if it had none.
 
     The owner of any website can make its name point at this machine. A browser on this
     network that has that website open would then let it read our replies as if they were its
@@ -579,16 +629,28 @@ def is_familiar_name(host_header):
     the private details go only to requests with a name no outsider can own: an IP address,
     a single word such as "timepi", a home-network name such as "timepi.local", or one the
     owner of this server has allowed.
+
+    A single word is trusted because home routers hand such names out. The few people who run
+    a whole ending of the internet ("com") could in theory use theirs; that is accepted.
     """
-    if host_header is None:
+    if not host_headers:
         return True  # browsers always send it, and only a browser can be tricked like this
-    host = host_header.strip().lower()
-    if host.startswith("["):  # an IPv6 address: [::1] or [::1]:8080
-        name = host[1:].partition("]")[0]
-    else:
-        name = host.partition(":")[0].rstrip(".")
+    if len(host_headers) != 1:
+        return False  # which one counts is anyone's guess, so neither does
+    # The whole header must be a well-formed host. Otherwise something like "[::1].example.com"
+    # or "example.com/.local" could look like an address or a home-network name from one end.
+    match = HOST_HEADER.fullmatch(host_headers[0].strip().lower())
+    if not match:
+        return False
+    if match["ipv6"]:
+        try:
+            ipaddress.IPv6Address(match["ipv6"])
+            return True
+        except ValueError:
+            return False
+    name = match["name"].rstrip(".")
     try:
-        ipaddress.ip_address(name)
+        ipaddress.IPv4Address(name)
         return True
     except ValueError:
         pass
@@ -600,18 +662,74 @@ UNFAMILIAR_NAME = (b"This server gives its status only under a name it knows. Op
                    b"or add the name you used to ALLOWED_NAMES (see SETUP.md).\n")
 
 
+class RequestTooSlowOrBig(TimeoutError):
+    """A request took longer than REQUEST_SECONDS or more than REQUEST_MAX_BYTES. It is a kind
+    of TimeoutError because the library already answers that by hanging up quietly."""
+
+
+class RequestReader(io.RawIOBase):
+    """Reads a connection's incoming bytes, and gives up on a request that takes too long or
+    grows too big. The library's own limits are far looser: a 10 second wait per byte, and
+    about 6 MB of headers per request, which it holds in memory several times over."""
+
+    def __init__(self, connection):
+        super().__init__()
+        self.connection = connection
+        self.start_request()
+
+    def start_request(self):
+        """Called before each request on the connection: the time and size allowances start again."""
+        self.deadline = time.monotonic() + REQUEST_SECONDS
+        self.bytes_left = REQUEST_MAX_BYTES
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        """Fills `buffer` with what the client sent next and returns how many bytes that was;
+        0 means the client hung up."""
+        seconds_left = self.deadline - time.monotonic()
+        if seconds_left <= 0 or self.bytes_left <= 0:
+            raise RequestTooSlowOrBig
+        self.connection.settimeout(min(IDLE_SECONDS, seconds_left))
+        try:
+            byte_count = self.connection.recv_into(buffer, min(len(buffer), self.bytes_left))
+        finally:
+            self.connection.settimeout(IDLE_SECONDS)  # replies get the usual allowance
+        self.bytes_left -= byte_count
+        return byte_count
+
+
 class Handler(BaseHTTPRequestHandler):
-    """Answers one request. GET and HEAD only; anything else gets the library's "501"."""
+    """Answers one request. GET and HEAD only; anything else gets a "501" from send_error."""
     protocol_version = "HTTP/1.1"  # keep-alive, so timing excludes connection setup
     disable_nagle_algorithm = True
     wbufsize = -1  # send headers and body together
-    timeout = 10
+    timeout = IDLE_SECONDS
     # Both are refreshed in the background by watch_clock, and read by every request
     status = (dict(UNKNOWN), 0.0)       # the clock's status, and when it was read (monotonic)
     details = (dict(NO_DETAILS), 0.0)   # the source details, and when they were read
 
     def version_string(self):
         return "StatesideTime"
+
+    def setup(self):
+        """Called once per connection: read it through a RequestReader instead of directly."""
+        super().setup()
+        self.rfile.close()  # the library's own reader, which is replaced
+        self.request_reader = RequestReader(self.connection)
+        self.rfile = io.BufferedReader(self.request_reader)
+
+    def handle_one_request(self):
+        self.request_reader.start_request()
+        super().handle_one_request()
+
+    def host_headers(self):
+        """Returns the request's Host headers as a list, or None if it has none."""
+        # A request in the 1991 form ("GET /" with no version) has no headers, and some
+        # versions of the library then give a plain dict, which has no get_all.
+        get_all = getattr(self.headers, "get_all", None)
+        return get_all("Host") if get_all else None
 
     def do_GET(self):
         received = time.time_ns()  # first thing, so it is as close as possible to the request's arrival
@@ -627,12 +745,12 @@ class Handler(BaseHTTPRequestHandler):
             # received and sent are this machine's clock in milliseconds. The page uses
             # the two, with its own send and receive times, to cancel out network delay.
             body = dict(status, received=received / 1e6)
-            if not is_familiar_name(self.headers.get("Host")):
+            if not is_familiar_name(self.host_headers()):
                 body["source"] = None  # it can be the address of a time server on this network
             body["sent"] = time.time_ns() / 1e6  # last thing before replying
             self.reply(200, "application/json", json.dumps(body).encode())
-        elif path == "/api/status":
-            if not is_familiar_name(self.headers.get("Host")):
+        elif path == "/api/status" and status_page:
+            if not is_familiar_name(self.host_headers()):
                 return self.reply(403, "text/plain", UNFAMILIAR_NAME)
             status, status_read_at = Handler.status
             details, details_read_at = Handler.details
@@ -662,6 +780,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store" if content_type == "application/json" else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
+        # Tells browsers not to hand this reply to a page from any other site
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)
         if self.close_connection:
@@ -669,6 +789,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def send_error(self, code, message=None, explain=None):
+        """Called by the library for what it refuses itself: a method other than GET or HEAD,
+        or a request line it can't read. Its own answer is a small web page that repeats part
+        of the request and has none of our headers; this sends plain text through reply()
+        instead, so every answer carries the same headers. Then it hangs up."""
+        try:
+            phrase = HTTPStatus(code).phrase
+        except ValueError:
+            phrase = "Error"
+        self.close_connection = True
+        self.reply(code, "text/plain", f"{code} {phrase}\n".encode())
 
     def log_message(self, *args):
         pass  # routine requests would only wear out the SD card
@@ -735,6 +867,8 @@ def read_clock():
         print(f"Clock status check failed: {err!r}", file=sys.stderr, flush=True)
         status = dict(UNKNOWN)
     Handler.status = (status, time.monotonic())  # stored first: listening to the GPS below takes seconds
+    if not status_page:
+        return  # nobody can ask for the details
     try:
         details = source_details(tracking_line)
     except Exception as err:
@@ -752,7 +886,7 @@ def watch_clock():
 
 
 def main():
-    global STATUS_FILE, MAX_PER_CLIENT, time_source, privacy_level, DIRECTION_SECRET, allowed_names
+    global STATUS_FILE, MAX_PER_CLIENT, time_source, status_page, privacy_level, OFFSET_SEED, allowed_names
     parser = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
@@ -765,8 +899,14 @@ def main():
     parser.add_argument("--time-source", choices=TIME_SOURCES,
                     default=chosen_time_source(os.environ.get("TIME_SOURCE", "")),
                     help="where the page takes its time from. local: only this server. internet: only Cloudflare. "
-                         "auto: this server, or Cloudflare if it can't be reached. Without this, the page's own "
-                         "setting applies. TIME_SOURCE in the environment does the same")
+                         "auto: this server, or Cloudflare if the page came from somewhere with no time to "
+                         "offer. Without this, the page's own setting applies. TIME_SOURCE in the environment "
+                         "does the same")
+    parser.add_argument("--status-page", type=chosen_status_page, metavar="yes|no",
+                    default=chosen_status_page(os.environ.get("STATUS_PAGE", "")),
+                    help="no: don't offer the page's Time source view, and don't answer /api/status, which is always "
+                         "so with internet time. The clock still works, and still names what it is synced to. STATUS_PAGE in the environment "
+                         "does the same")
     parser.add_argument("--hide-position", nargs="?", choices=(HIDE_NOTHING, BLUR_SATELLITES, HIDE_SATELLITES),
                     const=BLUR_SATELLITES, default=chosen_privacy_level(os.environ.get("HIDE_POSITION", "")),
                     help="yes (or no value): never send the GPS receiver's position to the page, leave out "
@@ -779,7 +919,7 @@ def main():
                          "environment does the same")
     # systemd sets STATE_DIRECTORY for a service that has a StateDirectory= line
     parser.add_argument("--state-dir", type=Path, metavar="FOLDER", default=os.environ.get("STATE_DIRECTORY") or None,
-                    help="with --hide-position yes: a private, lasting folder for the secret that makes satellite "
+                    help="with --hide-position yes: a private, lasting folder for the seed that makes satellite "
                          "directions approximate; without one, directions are left out")
     parser.add_argument("--per-client", type=int, default=MAX_PER_CLIENT, metavar="N",
                     help=f"most connections from one address (default {MAX_PER_CLIENT}); raise it behind a proxy, "
@@ -788,10 +928,12 @@ def main():
     MAX_PER_CLIENT = max(1, args.per_client)
     STATUS_FILE = args.status_file
     time_source = args.time_source
+    # The view explains where the time shown comes from, which with internet time isn't this machine
+    status_page = args.status_page and time_source != "internet"
     allowed_names = args.allow_names
     privacy_level = args.hide_position
     if privacy_level == BLUR_SATELLITES:
-        DIRECTION_SECRET = load_direction_secret(args.state_dir)
+        OFFSET_SEED = load_offset_seed(args.state_dir)
 
     def stop(*_):  # `docker stop` and systemd send SIGTERM; as process 1 in a container it is otherwise ignored
         raise KeyboardInterrupt

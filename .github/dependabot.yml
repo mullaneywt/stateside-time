@@ -1,4 +1,7 @@
 # Weekly pull requests (against dev) when the build actions or container base images have updates.
+# For the build actions, "cooldown" makes it wait until a new version has been out for a week,
+# so that a release someone has tampered with is likely to be noticed and withdrawn before it is
+# proposed here. The base images have no such wait: their updates are mostly security fixes.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -6,6 +9,8 @@ updates:
     target-branch: dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]

@@ -69,7 +69,25 @@ with a GPS receiver, the fix, the position and a plot of the satellites overhead
   because that source is missing `noselect`. It only numbers the seconds for PPS, so the time
   is still right as long as PPS is "selected". With `noselect` it shows as "not selectable".
 - **To choose how much it gives away**, see "Hiding where the receiver is" below.
+- **To turn it off**, see the next section.
 - The same figures are at `http://<pi address>:8080/api/status`.
+
+## Turning the Time source view off
+
+With `STATUS_PAGE=no` the link is gone, the server doesn't answer `/api/status`, and it doesn't
+read the GPS receiver's reports or chrony's list of sources. The clocks still work.
+
+- In Docker, put `STATUS_PAGE=no` in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --status-page no` to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+With `TIME_SOURCE=internet` this happens by itself: the time shown isn't the Pi's, and Cloudflare
+reports nothing about its own clock that the page could show instead.
+
+The line under the clocks still names what the Pi is synced to, such as PPS. `STATUS_PAGE` is set
+on the Pi only, and nothing in the browser can change it. The default is `yes`, and a value the server
+doesn't recognize counts as `no`.
 
 ## Hiding where the receiver is
 
@@ -99,11 +117,13 @@ the region, with a best guess about 245 km off, and a day of recording narrowed 
 15 km. Use `yes` for casual viewers, and `all` if someone who sees the page must not learn the
 area. With `all`, `cgps` on the Pi itself still shows the satellites and their signal.
 
-The shifts that `yes` uses come from a random secret the server makes for itself, and must not
-change. In Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
+The shifts that `yes` uses come from a random seed the server makes for itself (a file named
+`offset-seed`), and must not change. Keep that file private: with it, the shifts can be undone.
+In Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
 deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the `StateDirectory`
-line in the current `stateside-time.service`. If the server can't keep the secret, it leaves
-the directions out and says so in its log.
+line in the current `stateside-time.service`. If the server can't keep the seed, it leaves
+the directions out and says so in its log. (The file was first named `direction-secret`. The
+server renames one it finds, so the shifts stay as they were.)
 
 ## Names the Time source view works under
 
@@ -138,10 +158,18 @@ On the Pi, set this to `local`:
   `sudo systemctl restart stateside-time`.
 
 If it isn't set, the `time-source` line near the top of `index.html` decides, and that says
-`auto`. A value the server doesn't recognize counts as `local`. With `auto`, a browser that can't get an answer from the
-Pi asks Cloudflare instead, which tells an outside company the page is in use and can show
-internet time when you meant GPS time. With `local`, the page says it couldn't reach the
-server and keeps the last good reading.
+`auto`. A value the server doesn't recognize counts as `local`. With `auto`, the page asks
+Cloudflare when what delivered it has no time to offer: a plain web server, a copy opened as a
+file, or a Pi whose answer it can't make sense of. That tells an outside company the page is in
+use and can show internet time when you meant GPS time. A Pi that simply stops answering is not
+replaced by Cloudflare, with either setting: the page says it couldn't reach the server and
+keeps the last good reading. `local` makes sure Cloudflare is never asked at all.
+
+When the page does ask Cloudflare, Cloudflare sees the visitor's public address, as any website
+would, and the address the page was opened under (such as `http://timepi.local:8080`), which
+the browser adds to the request. It is asked with at most ten small requests when the page opens
+and every 30 minutes, and not while the page is out of sight. Nothing else is sent: no cookies, and nothing about the clock
+or the GPS receiver.
 
 Check what the server reports at `http://<pi address>:8080/api/time`.
 
@@ -155,6 +183,14 @@ The server has no login or encryption, so keep it on your own network:
   Tailscale, add that range to `IPAddressAllow` in the service file.
 - It listens on IPv4 only. If `raspberrypi.local` is slow to connect, use the
   Pi's IPv4 address.
+- In Docker, neither of the last two points holds: Docker offers the port on every address the Pi
+  has, IPv6 included, to any sender, and it goes around a firewall such as `ufw`. To offer it on
+  one address only, put that address in front of the port in `compose.yaml`, as the comment
+  there shows.
+
+The server drops a request that takes more than 20 seconds to arrive or is larger than 32 KB,
+and allows one address 16 connections at a time (64 in Docker). That keeps one misbehaving
+device from using up the Pi's memory, but several working together can still keep others out.
 
 To see how tightly the service is locked down:
 
