@@ -1,7 +1,7 @@
 # Stateside Time: the page and the time, served from this machine's clock.
 # chrony stays on the host; see SETUP.md for how its status reaches the container.
 # Pinned to an exact image; Dependabot proposes updates.
-FROM python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
