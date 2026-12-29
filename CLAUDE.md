@@ -50,8 +50,11 @@ In practice:
   (`check-verdict`, `daylight-row`).
 - Embedded data and minified third-party libraries are labelled where they sit and are
   not rewritten. Their short keys (`tz`, `co`, `H`) are explained beside them.
-- The saved-list format in the browser (`name`, `region`, `tz`, `lat`, `lon`, `city`,
-  `abbr`) keeps its keys: renaming them would lose people's saved places.
+- The saved-list format in the browser uses full words too (`name`, `region`,
+  `timeZone`, `latitude`, `longitude`, `city`, `abbreviation`). The owner allowed
+  renaming these while the project is young (2026-12-28). A list saved under other keys
+  is not understood and the visitor gets the starting list, so once the project has
+  real users, ask before renaming them again.
 
 ## Rules for the code
 

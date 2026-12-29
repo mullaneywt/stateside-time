@@ -464,8 +464,9 @@ abbr { text-decoration: none; }
    Words used throughout:
      "zone"      one of the U.S. time zones in US_ZONES
      "place"     anything that can be listed: a U.S. zone, or a city the user added.
-                 Both have { name, tz, lat, lon }. `tz` is the IANA time zone name
-                 ("America/Denver"); `lat` and `lon` are degrees, north and east positive.
+                 Both have { name, timeZone, latitude, longitude }. `timeZone` is the IANA
+                 time zone name ("America/Denver"); `latitude` and `longitude` are degrees,
+                 north and east positive.
      "offset"    a place's local time minus UTC, in milliseconds
    ============================================================================ */
 
@@ -524,7 +525,7 @@ const US_ZONES = [
   ['Eastern', 'America/New_York', 'New York', 40.71, -74.01],
   ['Atlantic', 'America/Puerto_Rico', 'San Juan', 18.47, -66.11, 'AST'],
   ['Chamorro', 'Pacific/Guam', 'Hagåtña', 13.48, 144.75, 'ChST'],
-].map(([name, tz, city, lat, lon, abbr]) => ({ name, tz, city, lat, lon, abbr }));
+].map(([name, timeZone, city, latitude, longitude, abbreviation]) => ({ name, timeZone, city, latitude, longitude, abbreviation }));
 
 
 /* ---------- 3. Time zone helpers ----------
@@ -561,8 +562,8 @@ function offsetLabel(offsetMs) {
 
 /** "MST" or "MDT": a U.S. zone's abbreviation at the moment `atMs`. */
 function zoneAbbreviation(zone, atMs) {
-  if (zone.abbr) return zone.abbr;
-  const fromBrowser = getFormatter(zone.tz, 'abbr', { timeZoneName: 'short' })
+  if (zone.abbreviation) return zone.abbreviation;
+  const fromBrowser = getFormatter(zone.timeZone, 'abbreviation', { timeZoneName: 'short' })
     .formatToParts(atMs).find(part => part.type === 'timeZoneName').value;
   return fromBrowser.replace(/^HA([SD]T)$/, 'H$1'); // some browsers still use the retired HAST/HADT
 }
@@ -849,22 +850,22 @@ function sunPosition(atMs) {
 }
 
 /** How high the sun is, in degrees above the horizon (negative: below), at a place and moment. */
-function sunAltitude(atMs, lat, lon) {
+function sunAltitude(atMs, latitude, longitude) {
   const sun = sunPosition(atMs);
-  const hourAngle = (sun.greenwichSiderealDegrees + lon) * DEGREES - sun.rightAscension; // how far the sun is from due south
-  return Math.asin(Math.sin(lat * DEGREES) * Math.sin(sun.declination)
-    + Math.cos(lat * DEGREES) * Math.cos(sun.declination) * Math.cos(hourAngle)) / DEGREES;
+  const hourAngle = (sun.greenwichSiderealDegrees + longitude) * DEGREES - sun.rightAscension; // how far the sun is from due south
+  return Math.asin(Math.sin(latitude * DEGREES) * Math.sin(sun.declination)
+    + Math.cos(latitude * DEGREES) * Math.cos(sun.declination) * Math.cos(hourAngle)) / DEGREES;
 }
 
 /** The point on Earth where the sun is straight overhead: [longitude, latitude] in degrees. */
 function subsolarPoint(atMs) {
   const sun = sunPosition(atMs);
-  const lon = sun.rightAscension / DEGREES - sun.greenwichSiderealDegrees % 360;
-  return [wrapLongitude(lon), sun.declination / DEGREES];
+  const longitude = sun.rightAscension / DEGREES - sun.greenwichSiderealDegrees % 360;
+  return [wrapLongitude(longitude), sun.declination / DEGREES];
 }
 
 /** Brings any longitude into the range -180 to 180. */
-const wrapLongitude = lon => ((lon + 540) % 360 + 360) % 360 - 180;
+const wrapLongitude = longitude => ((longitude + 540) % 360 + 360) % 360 - 180;
 
 // The sun counts as up once its top edge clears the horizon, allowing for the air bending its light
 const SUNRISE_ALTITUDE = -0.833;
@@ -906,12 +907,12 @@ function winterAndSummer() {
 
 /** Which of our U.S. zones the device is in, or null if it is somewhere else. */
 function findDeviceUsZone() {
-  const exact = US_ZONES.find(zone => zone.tz === deviceTimeZone);
+  const exact = US_ZONES.find(zone => zone.timeZone === deviceTimeZone);
   if (exact) return exact;
   if (!OTHER_US_ZONE_NAMES.test(deviceTimeZone)) return null;
   // A U.S. zone under another name: it belongs to whichever of ours keeps the same clock
   const moments = winterAndSummer();
-  return US_ZONES.find(zone => moments.every(moment => utcOffsetMs(zone.tz, moment) === utcOffsetMs(deviceTimeZone, moment))) || null;
+  return US_ZONES.find(zone => moments.every(moment => utcOffsetMs(zone.timeZone, moment) === utcOffsetMs(deviceTimeZone, moment))) || null;
 }
 const deviceUsZone = findDeviceUsZone();
 
@@ -967,29 +968,29 @@ let shownDaylightRows = usDaylightRows;  // whichever of the two the current pag
 function drawDaylightStrip(row, atMs) {
   const { place } = row, stripStart = atMs - DAY / 2, stripEnd = atMs + DAY / 2;
   const colorStops = [];
-  for (let i = 0; i <= 72; i++) colorStops.push(skyColor(sunAltitude(stripStart + i * DAY / 72, place.lat, place.lon))); // every 20 minutes
+  for (let i = 0; i <= 72; i++) colorStops.push(skyColor(sunAltitude(stripStart + i * DAY / 72, place.latitude, place.longitude))); // every 20 minutes
   row.strip.style.background = `linear-gradient(90deg, ${colorStops.join(',')})`;
 
   // Labels go on local hours (midnight, 6, noon, 6), so step by the local clock: some zones
   // sit 30 or 45 minutes off. If the clocks change inside the strip (summer time starting
   // or ending), the offset isn't constant, so look every quarter hour instead.
-  const startOffset = utcOffsetMs(place.tz, stripStart);
-  const offsetIsSteady = utcOffsetMs(place.tz, stripEnd) === startOffset;
+  const startOffset = utcOffsetMs(place.timeZone, stripStart);
+  const offsetIsSteady = utcOffsetMs(place.timeZone, stripEnd) === startOffset;
   const step = offsetIsSteady ? HOUR : HOUR / 4;
   const labels = [];
   for (let moment = Math.ceil((stripStart + startOffset) / step) * step - startOffset; moment < stripEnd; moment += step) {
-    const local = new Date(moment + (offsetIsSteady ? startOffset : utcOffsetMs(place.tz, moment)));
+    const local = new Date(moment + (offsetIsSteady ? startOffset : utcOffsetMs(place.timeZone, moment)));
     const hour = local.getUTCHours(), percentAcross = (moment - stripStart) / DAY * 100;
     if (local.getUTCMinutes() || hour % 6) continue;                                      // only midnight, 6, noon, 6
     if (percentAcross > 90 || (percentAcross > 37 && percentAcross < 51)) continue;        // keep clear of the right edge and the "now" line
-    const text = hour === 0 ? getFormatter(place.tz, 'weekday', { weekday: 'short' }).format(moment) // midnight shows the new day's name
+    const text = hour === 0 ? getFormatter(place.timeZone, 'weekday', { weekday: 'short' }).format(moment) // midnight shows the new day's name
       : use24Hour ? String(hour).padStart(2, '0') + ':00'
       : hour === 12 ? 'Noon' : hour % 12 + (hour < 12 ? ' AM' : ' PM');
     const label = makeElement('i', '', text);
     label.style.left = percentAcross + '%';
     // Dark text on a light chip by day, the reverse by night. Judged a little to the
     // right of the tick, where the text actually sits.
-    const isLight = sunAltitude(moment + HOUR * .8, place.lat, place.lon) > -4;
+    const isLight = sunAltitude(moment + HOUR * .8, place.latitude, place.longitude) > -4;
     label.style.color = isLight ? '#141c38' : '#fff';
     label.style.backgroundColor = isLight ? '#bee0f0' : '#1b2650';
     labels.push(label);
@@ -1068,7 +1069,7 @@ const usZoneListItems = US_ZONES.map(zone => {
    WORLD_DATA is embedded below, made once offline. To change it, regenerate it.
      tz      every IANA time zone name the cities use
      co      every country name the cities use
-     cities  one city per line, largest first, as  name|state|country|lat|lon|zone
+     cities  one city per line, largest first, as  name|state|country|latitude|longitude|zone
              where country and zone are positions in `co` and `tz` (this keeps the data small)
      land    coastlines (Natural Earth, public domain). Each landmass is a list of rings;
              each ring is a flat list of numbers in tenths of a degree, every point given
@@ -1088,8 +1089,8 @@ const LAND_OUTLINE = { type: 'MultiPolygon', coordinates: WORLD_DATA.land.map(la
 
 /** Turns one line of WORLD_DATA.cities into a place. */
 function parseCityLine(line) {
-  const [name, state, countryIndex, lat, lon, zoneIndex] = line.split('|');
-  return { name, region: (state ? state + ', ' : '') + WORLD_DATA.co[countryIndex], tz: WORLD_DATA.tz[zoneIndex], lat: +lat, lon: +lon };
+  const [name, state, countryIndex, latitude, longitude, zoneIndex] = line.split('|');
+  return { name, region: (state ? state + ', ' : '') + WORLD_DATA.co[countryIndex], timeZone: WORLD_DATA.tz[zoneIndex], latitude: +latitude, longitude: +longitude };
 }
 
 // Names people still type, and the name the city list uses for the same city
@@ -1157,17 +1158,17 @@ function namesOfTimeZone(timeZone, moments) {
     The work is spread out with short pauses so that typing isn't held up. */
 async function indexTimeZoneNames(cities, usZones) {
   const moments = winterAndSummer();
-  const usZoneByTimeZone = new Map(usZones.map(zone => [zone.tz, zone]));
+  const usZoneByTimeZone = new Map(usZones.map(zone => [zone.timeZone, zone]));
 
   // For every time zone: the place that will stand for it. `rank` orders the choices
   // when several share a name; lower is offered first. Cities come largest first.
   const representative = new Map();
   cities.forEach((city, sizeRank) => {
-    if (representative.has(city.tz)) return;
-    const usZone = usZoneByTimeZone.get(city.tz);
-    representative.set(city.tz, { place: usZone || city, rank: usZone ? -1 : sizeRank });
+    if (representative.has(city.timeZone)) return;
+    const usZone = usZoneByTimeZone.get(city.timeZone);
+    representative.set(city.timeZone, { place: usZone || city, rank: usZone ? -1 : sizeRank });
   });
-  for (const zone of usZones) if (!representative.has(zone.tz)) representative.set(zone.tz, { place: zone, rank: -1 });
+  for (const zone of usZones) if (!representative.has(zone.timeZone)) representative.set(zone.timeZone, { place: zone, rank: -1 });
 
   const candidatesByName = new Map(); // zone name -> [{ place, rank, yearRoundClock }]
   let processed = 0;
@@ -1219,14 +1220,16 @@ function searchPlaces(typed) {
 
 /* ---------- 10. The user's places ----------
    The list on the World page. It is saved in the browser (localStorage, under "places")
-   as an array of { name, region, tz, lat, lon } with `city` and `abbr` added for U.S. zones.
-   Those key names are part of the saved format: renaming them would lose people's lists. */
+   as an array of { name, region, timeZone, latitude, longitude }, with `city` and
+   `abbreviation` added for U.S. zones. Those key names are the saved format: if one is
+   renamed, lists saved under the old name are no longer understood and the visitor
+   gets the starting list again. */
 
 const MAX_PLACES = 24;
 
 /** Whether two places are the same spot. The same city under two names (Bangalore,
     Bengaluru) is one place; a U.S. zone and the city that stands for it are two. */
-const isSamePlace = (a, b) => a.tz === b.tz && !a.city === !b.city && Math.abs(a.lat - b.lat) < .3 && Math.abs(a.lon - b.lon) < .3;
+const isSamePlace = (a, b) => a.timeZone === b.timeZone && !a.city === !b.city && Math.abs(a.latitude - b.latitude) < .3 && Math.abs(a.longitude - b.longitude) < .3;
 
 /** Whether this browser knows the time zone. An old browser may not know a new zone. */
 function browserKnowsZone(timeZone) {
@@ -1236,14 +1239,16 @@ function browserKnowsZone(timeZone) {
 /** The list a first-time visitor sees. */
 const defaultPlaces = () => [
   ...['Pacific', 'Mountain', 'Central', 'Eastern'].map(name => US_ZONES.find(zone => zone.name === name)),
-  { name: 'London', region: 'United Kingdom', tz: 'Europe/London', lat: 51.5, lon: -0.12 },
-  { name: 'Athens', region: 'Greece', tz: 'Europe/Athens', lat: 37.98, lon: 23.73 },
-  { name: 'Bangalore', region: 'India', tz: 'Asia/Kolkata', lat: 12.97, lon: 77.56 },
-  { name: 'Wuxi', region: 'China', tz: 'Asia/Shanghai', lat: 31.58, lon: 120.3 },
+  { name: 'London', region: 'United Kingdom', timeZone: 'Europe/London', latitude: 51.5, longitude: -0.12 },
+  { name: 'Athens', region: 'Greece', timeZone: 'Europe/Athens', latitude: 37.98, longitude: 23.73 },
+  { name: 'Bangalore', region: 'India', timeZone: 'Asia/Kolkata', latitude: 12.97, longitude: 77.56 },
+  { name: 'Wuxi', region: 'China', timeZone: 'Asia/Shanghai', latitude: 31.58, longitude: 120.3 },
 ];
 
 /** Reads the saved list. Saved data can be damaged or tampered with, so only entries
-    that are plainly places are kept, with text cut to a sane length. */
+    that are plainly places are kept, with text cut to a sane length. A saved list with
+    nothing usable in it (damaged, or from an older format) gives the starting list; a
+    list the user emptied themselves stays empty. */
 function loadPlaces() {
   let saved;
   try { saved = JSON.parse(localStorage.getItem('places')); } catch {}
@@ -1251,14 +1256,14 @@ function loadPlaces() {
   const textOf = (value, maxLength) => typeof value === 'string' ? value.slice(0, maxLength) : '';
   const kept = [];
   for (const entry of saved) {
-    if (!entry || !textOf(entry.name, 60).trim() || typeof entry.tz !== 'string' || !browserKnowsZone(entry.tz)) continue;
-    if (!Number.isFinite(entry.lat) || Math.abs(entry.lat) > 90 || !Number.isFinite(entry.lon) || Math.abs(entry.lon) > 180) continue;
-    const place = { name: textOf(entry.name, 60), region: textOf(entry.region, 80), tz: entry.tz, lat: entry.lat, lon: entry.lon };
+    if (!entry || !textOf(entry.name, 60).trim() || typeof entry.timeZone !== 'string' || !browserKnowsZone(entry.timeZone)) continue;
+    if (!Number.isFinite(entry.latitude) || Math.abs(entry.latitude) > 90 || !Number.isFinite(entry.longitude) || Math.abs(entry.longitude) > 180) continue;
+    const place = { name: textOf(entry.name, 60), region: textOf(entry.region, 80), timeZone: entry.timeZone, latitude: entry.latitude, longitude: entry.longitude };
     if (textOf(entry.city, 60)) place.city = textOf(entry.city, 60);
-    if (textOf(entry.abbr, 8)) place.abbr = textOf(entry.abbr, 8);
+    if (textOf(entry.abbreviation, 8)) place.abbreviation = textOf(entry.abbreviation, 8);
     if (!kept.some(other => isSamePlace(other, place)) && kept.length < MAX_PLACES) kept.push(place);
   }
-  return kept;
+  return kept.length || !saved.length ? kept : defaultPlaces();
 }
 
 let myPlaces = loadPlaces();
@@ -1276,7 +1281,7 @@ function savePlaces() {
 
 function addPlace(place) {
   const announcer = byId('list-announcer');
-  if (!browserKnowsZone(place.tz)) return announce(announcer, `This browser doesn’t know the time zone for ${place.name}.`);
+  if (!browserKnowsZone(place.timeZone)) return announce(announcer, `This browser doesn’t know the time zone for ${place.name}.`);
   const alreadyListed = myPlaces.find(other => isSamePlace(other, place));
   if (!alreadyListed && myPlaces.length >= MAX_PLACES) return announce(announcer, `Your list is full at ${MAX_PLACES} places.`);
   if (!alreadyListed) { myPlaces.push(place); savePlaces(); }
@@ -1299,10 +1304,10 @@ function removePlace(place) {
 function rebuildWorldLists() {
   const atMs = trueNow();
   // West to east by the clock; places showing the same time go by longitude
-  myPlaces.sort((a, b) => utcOffsetMs(a.tz, atMs) - utcOffsetMs(b.tz, atMs) || a.lon - b.lon);
+  myPlaces.sort((a, b) => utcOffsetMs(a.timeZone, atMs) - utcOffsetMs(b.timeZone, atMs) || a.longitude - b.longitude);
   // "You": the user's U.S. zone if it is listed, otherwise any place in the device's own time zone
-  homePlace = myPlaces.find(place => place.city && deviceUsZone && place.tz === deviceUsZone.tz)
-    || myPlaces.find(place => place.tz === deviceTimeZone) || null;
+  homePlace = myPlaces.find(place => place.city && deviceUsZone && place.timeZone === deviceUsZone.timeZone)
+    || myPlaces.find(place => place.timeZone === deviceTimeZone) || null;
 
   myPlaceItems = myPlaces.map(place => {
     const listItem = makeElement('li', isHome(place) ? 'home' : ''), textColumn = makeElement('div'), heading = makeElement('h3');
@@ -1338,13 +1343,13 @@ function rebuildWorldLists() {
 function updateWorldList(atMs) {
   for (const item of myPlaceItems) {
     const { place } = item;
-    item.offsetMs = utcOffsetMs(place.tz, atMs);
+    item.offsetMs = utcOffsetMs(place.timeZone, atMs);
     offsetByPlace.set(place, item.offsetMs);
     const hoursFromUser = (item.offsetMs - deviceOffsetMs) / HOUR;
     const hoursText = +Math.abs(hoursFromUser).toFixed(2); // "5.5", not "5.50"
     const comparison = hoursFromUser ? `${hoursText} h ${hoursFromUser > 0 ? 'ahead' : 'behind'}` : 'same time';
-    setText(item.details, `${formatDate(place.tz, atMs, 'short', 'short')}, ${offsetLabel(item.offsetMs)}, ${comparison}`);
-    const altitude = sunAltitude(atMs, place.lat, place.lon);
+    setText(item.details, `${formatDate(place.timeZone, atMs, 'short', 'short')}, ${offsetLabel(item.offsetMs)}, ${comparison}`);
+    const altitude = sunAltitude(atMs, place.latitude, place.longitude);
     item.skyDot.style.background = skyColor(altitude);
     item.skyDot.title = altitude > SUNRISE_ALTITUDE ? 'Daytime' : 'Nighttime';
   }
@@ -1464,7 +1469,7 @@ function bestStartingRotation() {
   let best = [0, -35], bestScore = -1;
   for (let centerLon = -180; centerLon < 180; centerLon += 10) {
     // How squarely each place faces the viewer: 1 at the centre, 0 at the edge
-    const facing = myPlaces.map(place => Math.cos(d3.geoDistance([centerLon, 35], [place.lon, place.lat]))).filter(amount => amount > .2);
+    const facing = myPlaces.map(place => Math.cos(d3.geoDistance([centerLon, 35], [place.longitude, place.latitude]))).filter(amount => amount > .2);
     const score = facing.length * 10 + facing.reduce((sum, amount) => sum + amount, 0); // count first, then how central they are
     if (score > bestScore) { bestScore = score; best = [-centerLon, -35]; }
   }
@@ -1491,21 +1496,21 @@ function saveRotation() {
 }
 
 /** A circle on the Earth's surface, as a shape d3 can draw. `radiusDegrees` is measured along the surface. */
-const circleOnEarth = (lon, lat, radiusDegrees) => d3.geoCircle().center([lon, lat]).radius(radiusDegrees)();
+const circleOnEarth = (longitude, latitude, radiusDegrees) => d3.geoCircle().center([longitude, latitude]).radius(radiusDegrees)();
 
 /** A point on the Earth as a direction from its centre: [x, y, z], length 1. Two such
     directions multiplied together (dotProduct) give the cosine of the angle between them,
     which is a cheap way to ask "is this point on the near side?" or "is it night there?". */
-function unitVector(lon, lat) {
-  const lonRadians = lon * DEGREES, latRadians = lat * DEGREES;
+function unitVector(longitude, latitude) {
+  const lonRadians = longitude * DEGREES, latRadians = latitude * DEGREES;
   return [Math.cos(latRadians) * Math.cos(lonRadians), Math.cos(latRadians) * Math.sin(lonRadians), Math.sin(latRadians)];
 }
 const dotProduct = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 // The 900 largest cities, which glow on the night side
 const CITY_LIGHTS = WORLD_DATA.cities.split('\n', 900).map(line => {
-  const { lon, lat } = parseCityLine(line);
-  return { lonLat: [lon, lat], direction: unitVector(lon, lat) };
+  const { longitude, latitude } = parseCityLine(line);
+  return { lonLat: [longitude, latitude], direction: unitVector(longitude, latitude) };
 });
 
 const LABEL_FONT = getComputedStyle(document.body).fontFamily;
@@ -1584,11 +1589,11 @@ function renderEarthFace(size) {
       if (zSquared < 0) { output[outputIndex] = 0; continue; } // outside the disc: transparent
       const z = Math.sqrt(zSquared);
       // Undo the tilt and the turn to get that point's latitude and longitude
-      const lat = Math.asin(z * sinCenterLat + y * cosCenterLat);
-      const lon = centerLon + Math.atan2(x, z * cosCenterLat - y * sinCenterLat);
+      const latitude = Math.asin(z * sinCenterLat + y * cosCenterLat);
+      const longitude = centerLon + Math.atan2(x, z * cosCenterLat - y * sinCenterLat);
       // Its place on the flat map. `| 0` drops the fraction; the `% 1 + 1) % 1` wraps round the back of the world.
-      const mapColumn = ((lon / (2 * Math.PI) + .5) % 1 + 1) % 1 * width | 0;
-      const mapRow = Math.min(height - 1, (.5 - lat / Math.PI) * height | 0);
+      const mapColumn = ((longitude / (2 * Math.PI) + .5) % 1 + 1) % 1 * width | 0;
+      const mapRow = Math.min(height - 1, (.5 - latitude / Math.PI) * height | 0);
       output[outputIndex] = pixels[mapRow * width + mapColumn];
     }
   }
@@ -1693,8 +1698,8 @@ function drawPlaceLabels(atMs, width, height) {
   const viewCenter = [-globeRotation[0], -globeRotation[1]];
   const occupied = []; // rectangles already used, as [left, top, width, height]
   const visible = myPlaces
-    .filter(place => d3.geoDistance(viewCenter, [place.lon, place.lat]) < 1.5) // radians; 1.57 would be the very edge
-    .map(place => ({ place, xy: globeProjection([place.lon, place.lat]), isHome: isHome(place) }))
+    .filter(place => d3.geoDistance(viewCenter, [place.longitude, place.latitude]) < 1.5) // radians; 1.57 would be the very edge
+    .map(place => ({ place, xy: globeProjection([place.longitude, place.latitude]), isHome: isHome(place) }))
     .sort((a, b) => b.isHome - a.isHome); // the user's own place gets first pick of the space
   for (const { xy: [x, y] } of visible) occupied.push([x - 5, y - 5, 10, 10]); // no label may cover any dot
 
@@ -1705,7 +1710,7 @@ function drawPlaceLabels(atMs, width, height) {
     globePen.strokeStyle = '#fff'; globePen.lineWidth = 1.5; globePen.stroke();
 
     // The label's text: the name, and the time without seconds ("6:40 PM")
-    const [digits, amPm] = clockText(offsetByPlace.get(place) ?? utcOffsetMs(place.tz, atMs), atMs);
+    const [digits, amPm] = clockText(offsetByPlace.get(place) ?? utcOffsetMs(place.timeZone, atMs), atMs);
     const timeText = digits.slice(0, -3) + (amPm && ' ' + amPm);
     globePen.font = `13px ${LABEL_FONT}`; const nameWidth = globePen.measureText(place.name).width;
     globePen.font = `700 15px ${LABEL_FONT}`; const timeWidth = globePen.measureText(timeText).width;
@@ -1742,8 +1747,8 @@ let glideFrame = 0; // the running "turn to a place" animation, so it can be sto
 function turnGlobeTo(place) {
   cancelAnimationFrame(glideFrame);
   const start = globeRotation.slice();
-  const turnX = wrapLongitude(-place.lon - start[0]); // the short way round
-  const turnY = -place.lat * .8 - start[1];           // not quite centred vertically, so the view stays level
+  const turnX = wrapLongitude(-place.longitude - start[0]); // the short way round
+  const turnY = -place.latitude * .8 - start[1];           // not quite centred vertically, so the view stays level
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { // the user has asked for no animation: jump there
     rotateGlobeTo(start[0] + turnX, start[1] + turnY);
     return saveRotation();
@@ -1858,19 +1863,19 @@ function render() {
 
     for (const row of shownDaylightRows) {
       const { place } = row;
-      row.offsetMs = utcOffsetMs(place.tz, atMs);
+      row.offsetMs = utcOffsetMs(place.timeZone, atMs);
       row.listItem.classList.toggle('home', isHome(place));
-      setText(row.weekday, formatDate(place.tz, atMs, 'short', 'short'));
+      setText(row.weekday, formatDate(place.timeZone, atMs, 'short', 'short'));
       // U.S. zones have a city and an abbreviation; the user's cities have a region
       setText(row.details, place.city ? `${place.city}, ${zoneAbbreviation(place, atMs)}, ${offsetLabel(row.offsetMs)}` : `${place.region}, ${offsetLabel(row.offsetMs)}`);
-      setText(row.dayOrNight, sunAltitude(atMs, place.lat, place.lon) > SUNRISE_ALTITUDE ? 'Daytime' : 'Nighttime');
+      setText(row.dayOrNight, sunAltitude(atMs, place.latitude, place.longitude) > SUNRISE_ALTITUDE ? 'Daytime' : 'Nighttime');
       drawDaylightStrip(row, atMs);
     }
     updateWorldList(atMs); // also redraws the globe
-    for (const label of mapLabels) label.offsetMs = utcOffsetMs(label.place.tz, atMs);
+    for (const label of mapLabels) label.offsetMs = utcOffsetMs(label.place.timeZone, atMs);
     for (const item of usZoneListItems) {
-      item.offsetMs = utcOffsetMs(item.place.tz, atMs);
-      setText(item.details, `${formatDate(item.place.tz, atMs, 'short', 'short')}, ${zoneAbbreviation(item.place, atMs)}`);
+      item.offsetMs = utcOffsetMs(item.place.timeZone, atMs);
+      setText(item.details, `${formatDate(item.place.timeZone, atMs, 'short', 'short')}, ${zoneAbbreviation(item.place, atMs)}`);
     }
   }
 
