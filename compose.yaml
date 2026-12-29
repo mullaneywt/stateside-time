@@ -4,10 +4,10 @@
 # line or in a file named .env beside this one (see .env.example).
 services:
   stateside-time:
-    # `docker compose pull` fetches the published image. `docker compose up -d --build`
-    # builds it from this folder instead, and then goes on using that until the next pull.
-    image: mullaneywt/stateside-time:${STATESIDE_TIME_VERSION:-latest}
+    # Built from this folder and never downloaded: nothing is published on Docker Hub.
+    image: stateside-time
     build: .
+    pull_policy: never
     restart: unless-stopped
     # Visitors who come through the HTTPS front end all arrive from its address,
     # so one address is allowed half the server's connections here.

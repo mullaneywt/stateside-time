@@ -214,14 +214,6 @@ To build the newest version from source, in the `stateside-time` folder:
 If you once set `time-source` in `index.html` by hand, `git pull` may refuse to replace that
 file. Run `git checkout index.html` first, and put `TIME_SOURCE=local` in `.env` instead.
 
-Once a version is on Docker Hub (https://hub.docker.com/r/mullaneywt/stateside-time), you can
-download it instead of building:
-
-    git pull
-    sudo docker compose pull stateside-time
-    sudo docker compose up -d
-
-`STATESIDE_TIME_VERSION=0.1.0` in `.env` keeps to one version, or goes back to it.
 `sudo docker compose logs stateside-time` shows the version in its first line. If
 `stateside-time-status.service` has changed, copy it to `/etc/systemd/system/` again, then run
 `sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time-status`.
