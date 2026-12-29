@@ -147,6 +147,11 @@ use and can show internet time when you meant GPS time. A Pi that simply stops a
 replaced by Cloudflare, with either setting: the page says it couldn't reach the server and
 keeps the last good reading. `local` makes sure Cloudflare is never asked at all.
 
+When the page does ask Cloudflare, Cloudflare sees the visitor's public address, as any website
+would, and the address the page was opened under (such as `http://timepi.local:8080`), which
+the browser adds to the request. Nothing else is sent: no cookies, and nothing about the clock
+or the GPS receiver.
+
 Check what the server reports at `http://<pi address>:8080/api/time`.
 
 ## Keeping it private

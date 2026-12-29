@@ -48,6 +48,7 @@ import subprocess
 import sys
 import threading
 import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -679,7 +680,7 @@ class RequestReader(io.RawIOBase):
 
 
 class Handler(BaseHTTPRequestHandler):
-    """Answers one request. GET and HEAD only; anything else gets the library's "501"."""
+    """Answers one request. GET and HEAD only; anything else gets a "501" from send_error."""
     protocol_version = "HTTP/1.1"  # keep-alive, so timing excludes connection setup
     disable_nagle_algorithm = True
     wbufsize = -1  # send headers and body together
@@ -758,6 +759,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store" if content_type == "application/json" else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
+        # Tells browsers not to hand this reply to a page from any other site
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)
         if self.close_connection:
@@ -765,6 +768,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def send_error(self, code, message=None, explain=None):
+        """Called by the library for what it refuses itself: a method other than GET or HEAD,
+        or a request line it can't read. Its own answer is a small web page that repeats part
+        of the request and has none of our headers; this sends plain text through reply()
+        instead, so every answer carries the same headers. Then it hangs up."""
+        try:
+            phrase = HTTPStatus(code).phrase
+        except ValueError:
+            phrase = "Error"
+        self.close_connection = True
+        self.reply(code, "text/plain", f"{code} {phrase}\n".encode())
 
     def log_message(self, *args):
         pass  # routine requests would only wear out the SD card
