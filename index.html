@@ -198,16 +198,18 @@ abbr { text-decoration: none; }
 #place-search-results li[aria-selected=true] { background: var(--home-highlight); }
 #place-search-results li.no-match { cursor: default; color: var(--muted-text); }
 
-/* The user's own list, kept short: each place takes two lines. A day/night dot, then the
-   name with the time to its right and the details beneath, then the remove button. */
-.zone-list.my-places li { grid-template-columns: 18px minmax(0, 1fr) 36px; column-gap: 12px; padding: 8px 0; }
-.my-places .place-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 10px; }
+/* The user's own list, kept short: each place takes two lines. The day/night dot, name,
+   time and remove button line up on the first; the details are on the second. The margins
+   on the dot and the button center them on that first line, which is about 23px tall. */
+.zone-list.my-places li { grid-template-columns: 18px minmax(0, 1fr) 36px; column-gap: 12px; align-items: start; padding: 8px 0; }
+.my-places .place-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; }
+.my-places .place-text h3 { overflow-wrap: anywhere; } /* a very long name must not run into the time */
 .my-places .place-text time { font-size: 1.2rem; }
 .my-places .place-text .details { grid-column: 1 / -1; }
-.my-places .sky-dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--muted-text); }
+.my-places .sky-dot { width: 18px; height: 18px; margin-top: 3px; border-radius: 50%; border: 1px solid var(--muted-text); }
 .my-places h3 button { font: inherit; font-weight: 700; border: 0; padding: 0; text-align: left; }
 .my-places h3 button:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
-.my-places .remove-button { width: 36px; height: 36px; padding: 0; border-color: transparent; color: var(--muted-text); font-size: 1.7rem; line-height: 1; }
+.my-places .remove-button { width: 36px; height: 36px; margin-block: -7px; padding: 0; border-color: transparent; color: var(--muted-text); font-size: 1.7rem; line-height: 1; }
 .my-places .remove-button:hover { color: var(--text); }
 .no-places-note { color: var(--muted-text); }
 
