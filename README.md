@@ -27,6 +27,9 @@ Each browser remembers its own list of cities. To go back to the starting list, 
 
 ## Try it
 
+There is a [live demo](https://mullaneywt.github.io/stateside-time/). It takes its time from
+its web host, and has no Time source view. To run the page yourself:
+
     python server.py --port 8080 --bind 127.0.0.1
 
 Then open http://127.0.0.1:8080. Opened straight from disk, or from any other web

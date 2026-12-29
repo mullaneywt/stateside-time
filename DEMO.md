@@ -1,7 +1,7 @@
 # The public demo
 
 The demo is this project's page on GitHub Pages, for people who want to try it before
-setting up a Raspberry Pi. Once it is turned on, its address is
+setting up a Raspberry Pi. It has been online since 2026-12-29, at
 https://mullaneywt.github.io/stateside-time/
 
 GitHub Pages only hands out files. `server.py`, chrony and gpsd don't run there, so:
@@ -21,7 +21,7 @@ which is about 100,000 visits. The page asks for the time with at most ten small
 it opens and every 30 minutes, none while it is out of sight, and backs off when there is no answer.
 See [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
 
-## Turn it on (the owner, once)
+## Turn it on (the owner, once; done 2026-12-29)
 
 This makes the demo public at once.
 
@@ -31,8 +31,8 @@ This makes the demo public at once.
    repository's own files instead of the demo.
 3. Open **Actions > Public demo > Run workflow**, leave the branch as `main`, and run it.
 
-After that, every merge into `main` updates the demo. Until step 2 is done, the workflow
-is skipped.
+Every merge into `main` while Pages is on updates the demo by itself. While
+Pages is off, the workflow is skipped.
 
 ## Turn it off
 

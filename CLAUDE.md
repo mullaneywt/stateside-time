@@ -98,7 +98,7 @@ history.
 - `STATUS_PAGE=no` (or `--status-page no`) turns the Time source view off: the server stops answering
   `/api/status`, and the page hides the link. An unknown value means `no`. `TIME_SOURCE=internet` always turns it off.
 - The public demo on GitHub Pages is `index.html` with its host's own time and the Time source view off, made
-  by `tools/build-demo.py`; `DEMO.md` has the steps. The owner turns it on and off. Never put a
+  by `tools/build-demo.py`; `DEMO.md` has the steps. It is live, so every merge into `main` updates it. The owner turns it on and off. Never put a
   receiver's data in it.
 - Follow the usage policies of every outside service we use, and ask it for as little as the job
   needs (standing rules from the owner, 2026-12-29). Read the current terms before adding one, and
@@ -136,8 +136,6 @@ history.
   under our name. Once images are published nobody can edit them, so anything a user may need to change must be a setting, not an edit.
 
 ## Not yet tested
-
-- `.github/workflows/demo.yml` has never run: it is skipped until the owner turns GitHub Pages on.
 
 - `.github/workflows/release.yml` has never run: it is paused, and needs the owner's setup and a tag. The image
   check it relies on (`tools/check-image.sh`) runs on every push, on emulated Pi processors.
