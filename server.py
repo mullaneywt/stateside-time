@@ -368,7 +368,7 @@ def gps_details(text):
             # degrees clockwise from north. For a satellite whose direction isn't known yet,
             # gpsd leaves out the elevation but still gives an azimuth of 0, which means nothing.
             "azimuth": clean_number(satellite.get("az"), 0, 360) if elevation is not None else None,
-            "signal": clean_number(satellite.get("ss"), 0, 100),       # strength in dB-Hz; above 30 is good
+            "signal": clean_number(satellite.get("ss"), 0, 100),       # signal to noise (C/N0) in dB-Hz
             "used": satellite.get("used") is True,                     # whether the fix uses it
         })
 
