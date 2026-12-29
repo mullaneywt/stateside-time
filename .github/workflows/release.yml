@@ -1,0 +1,108 @@
+name: Release to Docker Hub
+
+# Runs when the owner creates a tag such as v0.1.0 on main. The first job builds and checks
+# the image and uploads nothing. The second waits for the owner's approval, then uploads
+# exactly what was checked. RELEASING.md has the one-time setup and the steps.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# One release at a time, and never cancel one halfway
+concurrency:
+  group: release
+
+env:
+  IMAGE: docker.io/mullaneywt/stateside-time
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read   # to look at the approval rule
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the whole history, for the personal data check
+      - name: Stop unless publishing needs the owner's approval
+        # Without the rule GitHub would run the publishing job straight away
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '[.protection_rules[].type] | join(" ")')
+          echo "rules on the release environment: $rules"
+          case " $rules " in *" required_reviewers "*) ;; *) echo "::error::Add a required reviewer to the release environment. See RELEASING.md."; exit 1 ;; esac
+      - name: Check that the tag is on main and matches the version in server.py
+        id: version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::This tag is not on main."; exit 1; }
+          version=$(python3 server.py --version | awk '{print $NF}')
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME but server.py says $version."; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Check that no personal or secret data is in the files or the history
+        run: python tools/check-personal-data.py
+      - name: Run the tests
+        run: python -m unittest discover tests
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: false
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Check the image and list what is in it
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          tools/check-image.sh "$RUNNER_TEMP/image.tar" "$VERSION" | tee contents.txt
+          { echo "## Stateside Time $VERSION: read this before approving"; echo '```'; cat contents.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+
+  publish:
+    name: Publish (needs approval)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release   # holds the token, and waits for the owner
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: image
+      - name: Sign in to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          [ -n "$DOCKERHUB_TOKEN" ] || { echo "::error::The release environment has no DOCKERHUB_TOKEN. See RELEASING.md."; exit 1; }
+          printf '%s' "$DOCKERHUB_TOKEN" | skopeo login --username mullaneywt --password-stdin docker.io
+      - name: Upload the image that was checked
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if skopeo inspect --raw "docker://$IMAGE:$VERSION" > /dev/null 2>&1; then
+            echo "::error::$VERSION is already published. Give the fix a new version number."; exit 1
+          fi
+          skopeo copy --all --preserve-digests oci-archive:image.tar "docker://$IMAGE:$VERSION"
+          skopeo copy --all --preserve-digests oci-archive:image.tar "docker://$IMAGE:latest"
+      - name: Sign out
+        if: always()
+        run: skopeo logout docker.io || true

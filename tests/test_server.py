@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server
@@ -259,6 +260,28 @@ class StatusFiles(unittest.TestCase):
         for report in ("tracking", "sources", "gps"):
             (self.folder / report).unlink()
         self.assertEqual(self.details(), server.NO_DETAILS)
+
+
+class TimeSource(unittest.TestCase):
+    """TIME_SOURCE replaces the page's own setting, because a published image can't be edited."""
+
+    def page_with(self, time_source):
+        with mock.patch.multiple(server, time_source=time_source, _page=(None, b"", "")):
+            return server.page()[0]
+
+    def test_replaces_only_the_setting(self):
+        original = server.PAGE.read_bytes()
+        self.assertEqual(self.page_with(None), original)
+        for choice in server.TIME_SOURCES:
+            self.assertEqual(self.page_with(choice), original.replace(
+                b'<meta name="time-source" content="auto">',
+                b'<meta name="time-source" content="' + choice.encode() + b'">'))
+
+    def test_reads_the_setting(self):
+        self.assertIsNone(server.chosen_time_source(""))
+        self.assertEqual(server.chosen_time_source(" Internet "), "internet")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.chosen_time_source("lcoal"), "local")
 
 
 if __name__ == "__main__":

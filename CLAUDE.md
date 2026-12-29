@@ -22,7 +22,9 @@ The owner keeps:
 
 - **`main`**. It is restricted: Claude never pushes to it or merges into it, by any
   route. Only the owner can lift this, in their own words in chat.
-- **Publishing** to PyPI, Docker Hub or any other registry. Not until the owner raises it.
+- **Publishing** to PyPI, Docker Hub or any other registry. The owner chose Docker Hub only
+  (2026-12-29); PyPI waits. Claude prepares releases but never creates a `v…` tag, approves a
+  release or handles the Docker Hub token. `RELEASING.md` has the steps.
 - **GitHub account and repository settings**, and anything on the real Pi: the owner
   applies or approves them.
 - Any choice that needs a human decision.
@@ -117,7 +119,13 @@ history.
 - Build actions and base images are pinned to exact versions. Dependabot proposes
   updates against `dev`.
 
+- `compose.yaml` names the published image but can also build it. Keep both working. Nobody can edit
+  a published image, so anything a user may need to change must be a setting, not an edit.
+
 ## Not yet tested
+
+- `.github/workflows/release.yml` has never run: it needs the owner's setup and a tag. The image
+  check it relies on (`tools/check-image.sh`) runs on every push, on emulated Pi processors.
 
 - The owner's Pi (Debian 12, chrony 4.3, gpsd 3.22, u-blox 7 with PPS) runs the Docker setup
   and the status service, and the Time source page shows its data (2026-12-29). Not run on a

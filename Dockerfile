@@ -3,9 +3,15 @@
 # Pinned to an exact image; Dependabot proposes updates.
 FROM python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
 
+LABEL org.opencontainers.image.title="Stateside Time" \
+      org.opencontainers.image.source="https://github.com/mullaneywt/stateside-time" \
+      org.opencontainers.image.licenses="MIT"
+# The release workflow adds the version and the commit to these labels.
+
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY server.py index.html ./
+# The licences travel with every copy, as they ask
+COPY server.py index.html LICENSE THIRD-PARTY.txt ./
 
 # The one folder the server writes to, and only with HIDE_POSITION=yes. compose.yaml keeps it
 # in a volume, which takes its owner from here.

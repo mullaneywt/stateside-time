@@ -21,6 +21,12 @@ body:
     validations:
       required: true
   - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From the first line of the container's log, or `python3 server.py --version`.
+      placeholder: 0.1.0
+  - type: input
     id: where
     attributes:
       label: Browser and device

@@ -8,7 +8,8 @@ Please report it privately: on the repository's **Security** tab choose
 Don't open a public issue for something that could be misused. This is a small
 project with one maintainer, so expect a reply within about a week.
 
-Only the latest commit on `main` is supported.
+Only the latest commit on `main` and the newest published version are supported. `python3 server.py
+--version` or the first line of the container's log shows the version.
 
 ## What is and isn't a vulnerability here
 

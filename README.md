@@ -17,6 +17,8 @@ Each browser remembers its own list of cities. To go back to the starting list, 
 - `SETUP.md` is the Raspberry Pi guide.
 - `tools/check-personal-data.py` checks the files and the history for personal data, passwords and keys.
 - `tools/make-earth-picture.py` makes the globe's picture of the Earth. Only needed to change that picture.
+- `tools/check-image.sh` checks what is in a container image, and that it runs, before a release.
+- `RELEASING.md` is how a version gets to Docker Hub.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
 - `tests/` checks how the server reads chrony's and gpsd's output. Run `python -m unittest discover tests`.
 - `THIRD-PARTY.txt` credits the map data, picture and libraries embedded in the page.
@@ -38,7 +40,8 @@ server, the page takes its time from Cloudflare instead.
   position unless the server is started with `--hide-position`, which also leaves
   out satellite numbers and makes their directions approximate. That still gives away the area;
   `--hide-position all` removes the satellites too (see `SETUP.md`).
-- On the Pi, set `time-source` to `local` in `index.html` (see `SETUP.md`).
+- On a Pi, set `TIME_SOURCE=local` (see `SETUP.md`), so the page never falls back to internet time.
+- No release has been published to Docker Hub yet. Until then, Docker builds the image from this folder.
 
 ## Licence
 

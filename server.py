@@ -2,7 +2,9 @@
 """Serves the Stateside Time page and this machine's clock. Standard library only.
 
     python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
+                      [--time-source auto|local|internet]
                       [--hide-position [yes|all]] [--state-dir FOLDER]
+                      [--version]
 
 In a container, chrony and gpsd stay on the host. A service there
 (stateside-time-status.service) writes their status to files every few seconds, and
@@ -48,6 +50,7 @@ from pathlib import Path
 
 # ---------- 1. Settings ----------
 
+VERSION = "0.1.0"      # a release is tagged with this number; see RELEASING.md
 PAGE = Path(__file__).resolve().with_name("index.html")
 STATUS_EVERY = 10      # seconds between clock status checks
 STATUS_MAX_AGE = 45    # older than this, the status is reported as unknown
@@ -76,7 +79,16 @@ DIRECTION_ROUNDING = 15  # degrees: shifted directions are then rounded to a mul
 DIRECTION_SECRET = None  # random bytes that decide the shifts, kept in the --state-dir folder
 
 
+# Where the page takes its time from, set by --time-source or TIME_SOURCE. None leaves the
+# page's own setting (the "time-source" line near the top of index.html) as it is.
+TIME_SOURCES = ("auto", "local", "internet")
+time_source = None
+
+
 # ---------- 2. The page and its security policy ----------
+
+# The line in index.html that says where the page takes its time from. SETUP.md explains the choices.
+TIME_SOURCE_LINE = re.compile(rb'<meta name="time-source" content="[^"]*">')
 
 # The page is read once and kept until the file changes: (file stamp, contents, security policy)
 _page = (None, b"", "")
@@ -94,6 +106,11 @@ def page():
     stamp = (stat.st_mtime_ns, stat.st_size)
     if _page[0] != stamp:
         data = PAGE.read_bytes()
+        if time_source:
+            chosen_line = f'<meta name="time-source" content="{time_source}">'.encode()
+            data, lines_changed = TIME_SOURCE_LINE.subn(chosen_line, data, count=1)
+            if not lines_changed:
+                print("index.html has no time-source line, so TIME_SOURCE has no effect", file=sys.stderr, flush=True)
         scripts = " ".join(
             "'sha256-" + base64.b64encode(hashlib.sha256(code).digest()).decode() + "'"
             for code in re.findall(rb"<script>(.*?)</script>", data, re.S))
@@ -408,6 +425,19 @@ def chosen_privacy_level(setting):
     return HIDE_SATELLITES
 
 
+def chosen_time_source(setting):
+    """Returns the time source that a TIME_SOURCE value asks for, or None if it is empty. A
+    value that isn't understood gives "local", the only one that never contacts an outside
+    server, so that a typing mistake can't send visitors to one."""
+    setting = setting.strip().lower()
+    if not setting:
+        return None
+    if setting not in TIME_SOURCES:
+        print("TIME_SOURCE should be auto, local or internet. Treating it as local.", file=sys.stderr, flush=True)
+        return "local"
+    return setting
+
+
 def gps_details(text):
     """Reads gpsd's reports: the latest fix (a "TPV" report) and the latest list of
     satellites (a "SKY" report). Returns None if there is neither."""
@@ -676,7 +706,7 @@ def watch_clock():
 
 
 def main():
-    global STATUS_FILE, MAX_PER_CLIENT, privacy_level, DIRECTION_SECRET
+    global STATUS_FILE, MAX_PER_CLIENT, time_source, privacy_level, DIRECTION_SECRET
     parser = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
@@ -684,7 +714,13 @@ def main():
                     help="read the clock status from this file (the output of `chronyc -n -c tracking`) "
                          "instead of running chronyc here; files named `sources` and `gps` beside it "
                          "are read too")
-    # The environment variable is for containers, where it is easier to set than an option.
+    parser.add_argument("--version", action="version", version=f"Stateside Time {VERSION}")
+    # The environment variables are for containers, where they are easier to set than options.
+    parser.add_argument("--time-source", choices=TIME_SOURCES,
+                    default=chosen_time_source(os.environ.get("TIME_SOURCE", "")),
+                    help="where the page takes its time from. local: only this server. internet: only Cloudflare. "
+                         "auto: this server, or Cloudflare if it can't be reached. Without this, the page's own "
+                         "setting applies. TIME_SOURCE in the environment does the same")
     parser.add_argument("--hide-position", nargs="?", choices=(HIDE_NOTHING, BLUR_SATELLITES, HIDE_SATELLITES),
                     const=BLUR_SATELLITES, default=chosen_privacy_level(os.environ.get("HIDE_POSITION", "")),
                     help="yes (or no value): never send the GPS receiver's position to the page, leave out "
@@ -700,6 +736,7 @@ def main():
     args = parser.parse_args()
     MAX_PER_CLIENT = max(1, args.per_client)
     STATUS_FILE = args.status_file
+    time_source = args.time_source
     privacy_level = args.hide_position
     if privacy_level == BLUR_SATELLITES:
         DIRECTION_SECRET = load_direction_secret(args.state_dir)
@@ -710,7 +747,7 @@ def main():
     read_clock()
     threading.Thread(target=watch_clock, daemon=True).start()
     server = Server((args.bind, args.port), Handler)
-    print(f"Serving on http://{args.bind}:{args.port}  clock: {Handler.status[0]}", flush=True)
+    print(f"Stateside Time {VERSION} serving on http://{args.bind}:{args.port}  clock: {Handler.status[0]}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
