@@ -1276,7 +1276,10 @@ const defaultPlaces = () => [
   { name: 'London', region: 'United Kingdom', timeZone: 'Europe/London', latitude: 51.5, longitude: -0.12 },
   { name: 'Athens', region: 'Greece', timeZone: 'Europe/Athens', latitude: 37.98, longitude: 23.73 },
   { name: 'Bangalore', region: 'India', timeZone: 'Asia/Kolkata', latitude: 12.97, longitude: 77.56 },
-  { name: 'Wuxi', region: 'China', timeZone: 'Asia/Shanghai', latitude: 31.58, longitude: 120.3 },
+  { name: 'Tel Aviv', region: 'Israel', timeZone: 'Asia/Jerusalem', latitude: 32.08, longitude: 34.77 },
+  { name: 'Shanghai', region: 'China', timeZone: 'Asia/Shanghai', latitude: 31.22, longitude: 121.44 },
+  { name: 'Sydney', region: 'New South Wales, Australia', timeZone: 'Australia/Sydney', latitude: -33.92, longitude: 151.19 },
+  { name: 'Christchurch', region: 'New Zealand', timeZone: 'Pacific/Auckland', latitude: -43.54, longitude: 172.63 },
 ];
 
 /** Reads the saved list. Saved data can be damaged or tampered with, so only entries
@@ -1334,11 +1337,27 @@ function removePlace(place) {
   (next ? next.removeButton : searchBox).focus({ preventScroll: true });
 }
 
-/** Rebuilds the World page's list and its daylight rows from myPlaces. */
+/** Sorting rule for the user's places: earliest local date and time first. Places showing
+    the same time go west to east. */
+const compareByLocalTime = (a, b, atMs) => utcOffsetMs(a.timeZone, atMs) - utcOffsetMs(b.timeZone, atMs) || a.longitude - b.longitude;
+
+/** Puts the list back in order if it no longer is, because summer time started or ended
+    somewhere, or the clock was corrected, while the page was open. */
+function keepPlacesInOrder(atMs) {
+  const inOrder = myPlaces.every((place, i) => i === 0 || compareByLocalTime(myPlaces[i - 1], place, atMs) <= 0);
+  if (inOrder) return;
+  // Rebuilding replaces the buttons, so give keyboard focus back to the same place's button
+  const focusedItem = myPlaceItems.find(item => item.listItem.contains(document.activeElement));
+  const removeWasFocused = focusedItem?.removeButton === document.activeElement;
+  rebuildWorldLists();
+  const sameItem = focusedItem && myPlaceItems.find(item => item.place === focusedItem.place);
+  if (sameItem) (removeWasFocused ? sameItem.removeButton : sameItem.listItem.querySelector('h3 button')).focus({ preventScroll: true });
+}
+
+/** Rebuilds the World page's list and its daylight rows from myPlaces, in time order. */
 function rebuildWorldLists() {
   const atMs = trueNow();
-  // West to east by the clock; places showing the same time go by longitude
-  myPlaces.sort((a, b) => utcOffsetMs(a.timeZone, atMs) - utcOffsetMs(b.timeZone, atMs) || a.longitude - b.longitude);
+  myPlaces.sort((a, b) => compareByLocalTime(a, b, atMs));
   // "You": the user's U.S. zone if it is listed, otherwise any place in the device's own time zone
   homePlace = myPlaces.find(place => place.city && deviceUsZone && place.timeZone === deviceUsZone.timeZone)
     || myPlaces.find(place => place.timeZone === deviceTimeZone) || null;
@@ -2182,6 +2201,7 @@ function render() {
     setText(byId('local-date'), formatDate(deviceTimeZone, atMs, 'long', 'long'));
     setText(byId('utc-date'), formatDate('UTC', atMs, 'long', 'long'));
 
+    keepPlacesInOrder(atMs); // before the rows are filled in, as it may replace them
     for (const row of shownDaylightRows) {
       const { place } = row;
       row.offsetMs = utcOffsetMs(place.timeZone, atMs);
