@@ -2,7 +2,7 @@
 """Serves the Stateside Time page and this machine's clock. Standard library only.
 
     python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
-                      [--hide-position] [--state-dir FOLDER]
+                      [--hide-position [yes|all]] [--state-dir FOLDER]
 
 In a container, chrony and gpsd stay on the host. A service there
 (stateside-time-status.service) writes their status to files every few seconds, and
@@ -62,9 +62,14 @@ UNKNOWN = {"synced": None, "source": None, "stratum": None, "errorMs": None}
 # What /api/status reports when nothing is known. Each part is None until there is fresh data.
 NO_DETAILS = {"tracking": None, "sources": None, "gps": None}
 STATUS_FILE = None     # set by --status-file: where the host writes `chronyc -n -c tracking`
-HIDE_POSITION = False  # set by --hide-position: leave the GPS position out of /api/status
 
-# With the position hidden, satellite directions are made approximate and satellite numbers
+# How much of the GPS data /api/status gives away, set by --hide-position or HIDE_POSITION:
+HIDE_NOTHING = "no"      # the position, and every satellite's number and exact direction
+BLUR_SATELLITES = "yes"  # no position, no satellite numbers, and only approximate directions
+HIDE_SATELLITES = "all"  # no position, and nothing about the satellites either
+privacy_level = HIDE_NOTHING
+
+# At the middle level, satellite directions are made approximate and satellite numbers
 # are left out, because they can be worked back to the position. See approximate_direction.
 DIRECTION_OFFSET = 10    # degrees: the most a direction is shifted either way
 DIRECTION_ROUNDING = 15  # degrees: shifted directions are then rounded to a multiple of this
@@ -390,6 +395,19 @@ def approximate_direction(satellite_name, elevation, azimuth):
     return rounded_elevation, round((azimuth + azimuth_shift) / DIRECTION_ROUNDING) * DIRECTION_ROUNDING % 360
 
 
+def chosen_privacy_level(setting):
+    """Returns the privacy level that a HIDE_POSITION value asks for. A value that isn't
+    understood gives the strictest level, so that a typing mistake can't reveal anything."""
+    setting = setting.strip().lower()
+    if setting in ("", "no", "0", "false", "off"):
+        return HIDE_NOTHING
+    if setting in ("yes", "1", "true", "on"):
+        return BLUR_SATELLITES
+    if setting != HIDE_SATELLITES:
+        print("HIDE_POSITION should be no, yes or all. Treating it as all.", file=sys.stderr, flush=True)
+    return HIDE_SATELLITES
+
+
 def gps_details(text):
     """Reads gpsd's reports: the latest fix (a "TPV" report) and the latest list of
     satellites (a "SKY" report). Returns None if there is neither."""
@@ -413,6 +431,21 @@ def gps_details(text):
     if fix is None and sky is None:
         return None
     fix, precision = fix or {}, precision or {}
+    if privacy_level == HIDE_SATELLITES:
+        # Built separately, so that a figure added below can't slip in here. Even the number of
+        # satellites is left out: recorded over a day, it shows when they rise and set, which
+        # depends on where the receiver is.
+        return {
+            "fix": FIX_KINDS.get(fix.get("mode")),
+            "time": clean_text(fix.get("time", ""), 30) or None,
+            "horizontalErrorMeters": None,
+            "horizontalDilution": None,
+            "positionDilution": None,
+            "satellites": None,
+            "directions": "removed",
+            "positionHidden": True,
+            "position": None,
+        }
 
     satellites = []
     for satellite in (sky or {}).get("satellites", [])[:MAX_SATELLITES]:
@@ -429,7 +462,7 @@ def gps_details(text):
         # For a satellite whose direction isn't known yet, gpsd leaves out the elevation
         # but still gives an azimuth of 0, which means nothing.
         azimuth = clean_number(satellite.get("az"), 0, 360) if elevation is not None else None
-        if HIDE_POSITION:
+        if privacy_level == BLUR_SATELLITES:
             elevation, azimuth = approximate_direction(f"{system} {number}", elevation, azimuth)
             number = None  # which satellites are overhead at a known time gives away the area
         satellites.append({
@@ -441,7 +474,7 @@ def gps_details(text):
             "used": satellite.get("used") is True,                     # whether the fix uses it
         })
 
-    if HIDE_POSITION:
+    if privacy_level == BLUR_SATELLITES:
         # gpsd lists satellites by number, so that order would hint at the numbers. This one
         # depends only on what is shown.
         satellites.sort(key=lambda satellite: [
@@ -454,7 +487,7 @@ def gps_details(text):
     # "dilution of precision": how well spread the satellites are. Lower is better; under 2 is good.
     horizontal_dilution = clean_number(precision.get("hdop"), 0, 100)
     position_dilution = clean_number(precision.get("pdop"), 0, 100)
-    if HIDE_POSITION:
+    if privacy_level == BLUR_SATELLITES:
         # These are worked out from the satellites' exact directions, so exact figures would
         # help undo the approximate ones. The page shows only the one that is kept.
         horizontal_error = position_dilution = None
@@ -469,10 +502,11 @@ def gps_details(text):
         "horizontalDilution": horizontal_dilution,
         "positionDilution": position_dilution,
         "satellites": satellites,
-        # how the satellites' directions are given: "exact", "approximate" or "withheld"
-        "directions": "exact" if not HIDE_POSITION else "approximate" if DIRECTION_SECRET else "withheld",
-        "positionHidden": HIDE_POSITION,
-        "position": None if HIDE_POSITION else position,
+        # how the satellites' directions are given: "exact", "approximate" or "withheld" (or
+        # "removed", above, when nothing about the satellites is given)
+        "directions": "exact" if privacy_level == HIDE_NOTHING else "approximate" if DIRECTION_SECRET else "withheld",
+        "positionHidden": privacy_level != HIDE_NOTHING,
+        "position": position if privacy_level == HIDE_NOTHING else None,
     }
 
 
@@ -642,7 +676,7 @@ def watch_clock():
 
 
 def main():
-    global STATUS_FILE, MAX_PER_CLIENT, HIDE_POSITION, DIRECTION_SECRET
+    global STATUS_FILE, MAX_PER_CLIENT, privacy_level, DIRECTION_SECRET
     parser = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
@@ -651,13 +685,14 @@ def main():
                          "instead of running chronyc here; files named `sources` and `gps` beside it "
                          "are read too")
     # The environment variable is for containers, where it is easier to set than an option.
-    hide_by_default = os.environ.get("HIDE_POSITION", "").strip().lower() in ("1", "true", "yes", "on")
-    parser.add_argument("--hide-position", action="store_true", default=hide_by_default,
-                    help="never send the GPS receiver's position to the page, leave out satellite "
-                         "numbers and make their directions approximate (also switched on by HIDE_POSITION=yes in the environment)")
+    parser.add_argument("--hide-position", nargs="?", choices=(HIDE_NOTHING, BLUR_SATELLITES, HIDE_SATELLITES),
+                    const=BLUR_SATELLITES, default=chosen_privacy_level(os.environ.get("HIDE_POSITION", "")),
+                    help="yes (or no value): never send the GPS receiver's position to the page, leave out "
+                         "satellite numbers and make their directions approximate. all: also send nothing "
+                         "about the satellites. HIDE_POSITION in the environment does the same")
     # systemd sets STATE_DIRECTORY for a service that has a StateDirectory= line
     parser.add_argument("--state-dir", type=Path, metavar="FOLDER", default=os.environ.get("STATE_DIRECTORY") or None,
-                    help="with --hide-position: a private, lasting folder for the secret that makes satellite "
+                    help="with --hide-position yes: a private, lasting folder for the secret that makes satellite "
                          "directions approximate; without one, directions are left out")
     parser.add_argument("--per-client", type=int, default=MAX_PER_CLIENT, metavar="N",
                     help=f"most connections from one address (default {MAX_PER_CLIENT}); raise it behind a proxy, "
@@ -665,8 +700,8 @@ def main():
     args = parser.parse_args()
     MAX_PER_CLIENT = max(1, args.per_client)
     STATUS_FILE = args.status_file
-    HIDE_POSITION = args.hide_position
-    if HIDE_POSITION:
+    privacy_level = args.hide_position
+    if privacy_level == BLUR_SATELLITES:
         DIRECTION_SECRET = load_direction_secret(args.state_dir)
 
     def stop(*_):  # `docker stop` and systemd send SIGTERM; as process 1 in a container it is otherwise ignored

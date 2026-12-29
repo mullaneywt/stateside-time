@@ -423,7 +423,8 @@ tbody th { font-weight: 700; }
     <h3>GPS receiver</h3>
     <p id="gps-missing-note" hidden>No GPS data. The server reads it from gpsd; SETUP.md explains how to set that up.</p>
     <div class="source-layout" id="gps-details">
-      <figure class="sky-plot">
+      <!-- Hidden, like the table below, when the server gives nothing about the satellites -->
+      <figure class="sky-plot" id="sky-figure">
         <!-- The label is rewritten by the script to say how many satellites are shown -->
         <svg id="sky-plot" viewBox="-124 -124 248 248" role="img" aria-label="Plot of the satellites overhead"></svg>
         <figcaption>The sky from the antenna: straight up is the centre and the horizon is the outer ring. Filled dots are satellites used for the fix. G is GPS, R GLONASS, E Galileo, C BeiDou, J QZSS, S SBAS.
@@ -1947,7 +1948,7 @@ function showCurrentPage() {
      gps        the receiver's fix, its position (unless the server is set to hide it),
                 and the satellites in view. With the position hidden, the server also
                 leaves out their numbers, and makes their directions approximate
-                or withholds them
+                or withholds them. At its strictest it gives nothing about them
 
    The reply is not trusted. Every number is checked, text is stripped to plain
    characters, and everything reaches the page as text, never as markup. */
@@ -2087,7 +2088,11 @@ function describeSignal(signal) {
 /** Shows the GPS part: the facts, the sky plot and the satellite table. */
 function showGpsDetails(gps) {
   byId('gps-missing-note').hidden = gps !== null;
-  byId('gps-details').hidden = byId('satellite-scroller').hidden = gps === null;
+  // The server can be set to give nothing about the satellites; no plot or table is left then
+  const satellitesRemoved = gps !== null && gps.directions === 'removed';
+  byId('gps-details').hidden = gps === null;
+  byId('sky-figure').hidden = satellitesRemoved;
+  byId('satellite-scroller').hidden = gps === null || satellitesRemoved;
   if (gps === null) return;
 
   const satellites = (Array.isArray(gps.satellites) ? gps.satellites : []).slice(0, MAX_SATELLITES).filter(objectOrNull).map(satellite => ({
@@ -2111,14 +2116,14 @@ function showGpsDetails(gps) {
 
   fillFacts(byId('gps-facts'), [
     ['Fix', fixNames[gps.fix] || NO_VALUE],
-    ['Satellites', `${usedCount} used of ${satellites.length} in view`],
+    ['Satellites', satellitesRemoved ? 'Hidden by this server’s settings' : `${usedCount} used of ${satellites.length} in view`],
     ['Position', gps.positionHidden === true ? 'Hidden by this server’s settings'
       : !hasPosition ? 'None yet'
       : `${Math.abs(latitude).toFixed(5)}° ${latitude < 0 ? 'S' : 'N'}, ${Math.abs(longitude).toFixed(5)}° ${longitude < 0 ? 'W' : 'E'}`],
     ...(hasPosition && altitude !== null ? [['Height above sea level', `${formatNumber(altitude)} m`]] : []),
     ...(hasPosition && accuracy !== null ? [['Position good to about', `${formatNumber(accuracy, 1)} m`]] : []),
     // "HDOP": how well spread the satellites are across the sky
-    ['Satellite spread (HDOP)', dilution === null ? NO_VALUE : `${formatNumber(dilution, 1)}, ${dilution <= 2 ? 'good' : dilution <= 5 ? 'fair' : 'poor'}`],
+    ...(satellitesRemoved ? [] : [['Satellite spread (HDOP)', dilution === null ? NO_VALUE : `${formatNumber(dilution, 1)}, ${dilution <= 2 ? 'good' : dilution <= 5 ? 'fair' : 'poor'}`]]),
   ]);
 
   // Set on the server, and only when it hides the position

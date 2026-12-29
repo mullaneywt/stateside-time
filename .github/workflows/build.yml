@@ -60,6 +60,11 @@ jobs:
           grep -q '"directions": "approximate"' hidden.json
           if grep -q '"elevation": 62' hidden.json; then echo 'exact direction leaked'; exit 1; fi
           if grep -q '12.5' hidden.json; then echo 'position leaked'; exit 1; fi
+          HIDE_POSITION=all python server.py --port 8082 --bind 127.0.0.1 --status-file tracking &
+          sleep 2
+          curl -fsS http://127.0.0.1:8082/api/status | tee removed.json
+          grep -q '"satellites": null, "directions": "removed", "positionHidden": true, "position": null' removed.json
+          if grep -qE '12.5|elevation|azimuth|"signal"' removed.json; then echo 'satellites leaked'; exit 1; fi
 
   container:
     name: Container

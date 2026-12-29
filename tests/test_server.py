@@ -65,7 +65,7 @@ class ChronyOutput(unittest.TestCase):
 
 class GpsOutput(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(setattr, server, "HIDE_POSITION", False)
+        self.addCleanup(setattr, server, "privacy_level", server.HIDE_NOTHING)
         self.addCleanup(setattr, server, "DIRECTION_SECRET", None)
 
     def test_fix_and_satellites(self):
@@ -110,7 +110,7 @@ class GpsOutput(unittest.TestCase):
             self.assertEqual((details["fix"], details["satellites"]), ("none", []))
 
     def test_hidden_position_appears_nowhere(self):
-        server.HIDE_POSITION = True
+        server.privacy_level = server.BLUR_SATELLITES
         for reports in (pi_output("gps"), changed_gps_reports({"lat": MADE_UP_LATITUDE, "lon": MADE_UP_LONGITUDE})):
             details = server.gps_details(reports)
             self.assertTrue(details["positionHidden"])
@@ -120,7 +120,7 @@ class GpsOutput(unittest.TestCase):
 
 
     def hidden_details(self, reports=None, secret=b"s" * 32):
-        server.HIDE_POSITION, server.DIRECTION_SECRET = True, secret
+        server.privacy_level, server.DIRECTION_SECRET = server.BLUR_SATELLITES, secret
         return server.gps_details(reports or pi_output("gps"))
 
     def test_directions_are_exact_when_position_is_shown(self):
@@ -179,6 +179,27 @@ class GpsOutput(unittest.TestCase):
         self.assertEqual(details["horizontalDilution"], 3)
         self.assertIsNone(details["positionDilution"])
         self.assertIsNone(details["horizontalErrorMeters"])
+
+
+    def test_strictest_level_gives_nothing_about_the_satellites(self):
+        server.privacy_level = server.HIDE_SATELLITES
+        server.DIRECTION_SECRET = b"s" * 32
+        ordinary_fix = {"lat": MADE_UP_LATITUDE, "lon": MADE_UP_LONGITUDE, "eph": 4.5}
+        for reports in (pi_output("gps"), changed_gps_reports(ordinary_fix)):
+            details = server.gps_details(reports)
+            # The whole answer is compared, so that a figure added later has to be considered here
+            self.assertEqual({name: value for name, value in details.items() if value is not None},
+                             {"fix": "3D", "time": details["time"], "directions": "removed", "positionHidden": True})
+
+    def test_privacy_settings(self):
+        for setting, level in (("", "no"), ("no", "no"), ("off", "no"), ("yes", "yes"), (" True ", "yes"),
+                               ("1", "yes"), ("all", "all"), ("ALL", "all")):
+            self.assertEqual(server.chosen_privacy_level(setting), level)
+
+    def test_misspelt_privacy_setting_hides_everything(self):
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(server.chosen_privacy_level("yess"), "all")
+        self.assertIn("Treating it as all", log.getvalue())
 
 
 class DirectionSecret(unittest.TestCase):

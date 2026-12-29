@@ -68,24 +68,42 @@ with a GPS receiver, the fix, the position and a plot of the satellites overhead
 - If chrony lists the receiver's serial time (`NMEA` above) as "may be wrong", it is usually
   because that source is missing `noselect`. It only numbers the seconds for PPS, so the time
   is still right as long as PPS is "selected". With `noselect` it shows as "not selectable".
-- **To keep the receiver's position off the page**, add ` --hide-position` to the end of
-  the `ExecStart` line in `/etc/systemd/system/stateside-time.service`, then run
-  `sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time`. In Docker,
-  put `HIDE_POSITION=yes` in `.env` and run `sudo docker compose up -d` again. This is
-  set on the Pi only; nothing in the browser can switch it back.
-- **Hiding the position makes it harder to find, not impossible.** Exact satellite directions
-  can be worked back to a location, so with the position hidden the server shifts each one by
-  up to 10° and rounds it to 15°, in the plot, the table and `/api/status` alike. It also
-  leaves out the satellites' numbers and rounds the satellite spread (HDOP). Someone who
-  records the page for a day may still recognize the satellites by how they move and by when
-  they appear, and in a simulation that then placed the receiver to within roughly 15 km. So hide the position from
-  casual viewers this way, but don't show the page to anyone who must not learn the area.
-- The shifts come from a random secret the server makes for itself, and must not change. In
-  Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
-  deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the
-  `StateDirectory` line in the current `stateside-time.service`. If the server can't keep
-  the secret, it leaves the directions out and says so in its log.
+- **To choose how much it gives away**, see "Hiding where the receiver is" below.
 - The same figures are at `http://<pi address>:8080/api/status`.
+
+## Hiding where the receiver is
+
+Exact satellite directions can be worked back to a location, so hiding the coordinates
+alone isn't enough. `HIDE_POSITION` has three levels:
+
+| Setting | Position | Satellites |
+|---|---|---|
+| `no` (the default) | shown | plot and table, with numbers and exact directions |
+| `yes` | hidden | plot and table, without numbers and with approximate directions |
+| `all` | hidden | nothing: no plot, table, count, signal or HDOP |
+
+The fix type, the time and the chrony section are shown at every level.
+
+- In Docker, put `HIDE_POSITION=all` (or `yes`) in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --hide-position all` (or `yes`) to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+It is set on the Pi only, and nothing in the browser can change it. The hidden figures never
+leave the Pi, so they aren't in `/api/status` either. A value the server doesn't recognize
+counts as `all`.
+
+**`yes` makes the receiver harder to find, not impossible.** Each direction is shifted by up to
+10° and rounded to 15°, and HDOP is rounded. In our tests one look at the page still gave away
+the region, with a best guess about 245 km off, and a day of recording narrowed it to roughly
+15 km. Use `yes` for casual viewers, and `all` if someone who sees the page must not learn the
+area. With `all`, `cgps` on the Pi itself still shows the satellites and their signal.
+
+The shifts that `yes` uses come from a random secret the server makes for itself, and must not
+change. In Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
+deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the `StateDirectory`
+line in the current `stateside-time.service`. If the server can't keep the secret, it leaves
+the directions out and says so in its log.
 
 ## Choosing the time source
 
