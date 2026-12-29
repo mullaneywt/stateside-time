@@ -175,7 +175,7 @@ abbr { text-decoration: none; }
 .zone-list .home h3::after { content: " (you)"; font-weight: 400; }
 
 /* ---------- World page: globe, search box, the user's own places ---------- */
-.world-layout { grid-template-columns: 290px minmax(0, 1fr); align-items: start; }
+.world-layout { grid-template-columns: 310px minmax(0, 1fr); align-items: start; }
 .globe-panel { order: 2; container-type: inline-size; }
 .globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; touch-action: pan-y; border-radius: 6px; }
 .globe-panel canvas.dragging { cursor: grabbing; }
@@ -198,9 +198,13 @@ abbr { text-decoration: none; }
 #place-search-results li[aria-selected=true] { background: var(--home-highlight); }
 #place-search-results li.no-match { cursor: default; color: var(--muted-text); }
 
-/* The user's own list: day/night dot, name and time, remove button */
-.zone-list.my-places li { grid-template-columns: 26px minmax(0, 1fr) 36px; }
-.my-places .sky-dot { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--muted-text); }
+/* The user's own list, kept short: each place takes two lines. A day/night dot, then the
+   name with the time to its right and the details beneath, then the remove button. */
+.zone-list.my-places li { grid-template-columns: 18px minmax(0, 1fr) 36px; column-gap: 8px; padding: 3px 0; }
+.my-places .place-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; }
+.my-places .place-text time { font-size: 1.2rem; }
+.my-places .place-text .details { grid-column: 1 / -1; }
+.my-places .sky-dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--muted-text); }
 .my-places h3 button { font: inherit; font-weight: 700; border: 0; padding: 0; text-align: left; }
 .my-places h3 button:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .my-places .remove-button { width: 36px; height: 36px; padding: 0; border-color: transparent; color: var(--muted-text); font-size: 1.7rem; line-height: 1; }
@@ -274,6 +278,7 @@ tbody th { font-weight: 700; }
   .map-layout { grid-template-columns: minmax(0, 1fr); }
   .us-map, .globe-panel { order: 0; }
   .zone-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 28px; }
+  .zone-list.my-places { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); } /* its name and time share a line, so it needs more width */
   .zone-list li:first-child { border-top: 1px solid var(--divider); }
 }
 /* When the map itself is small, its labels show only hours and minutes */
@@ -907,16 +912,22 @@ const SUNRISE_ALTITUDE = -0.833;
 // Sky color by the sun's altitude in degrees: night, dusk, sunrise glow, morning, full day.
 // Each entry is [altitude, [red, green, blue]]; colors in between are blended.
 const SKY_COLORS = [[-14, [27, 38, 80]], [-6, [72, 80, 140]], [-0.8, [240, 160, 130]], [6, [190, 224, 240]], [30, [160, 213, 238]]];
-function skyColor(altitude) {
-  if (altitude <= SKY_COLORS[0][0]) return `rgb(${SKY_COLORS[0][1]})`;
-  for (let i = 1; i < SKY_COLORS.length; i++) {
-    const [lowerAltitude, lowerColor] = SKY_COLORS[i - 1], [upperAltitude, upperColor] = SKY_COLORS[i];
+
+// The same idea for the small dots in the user's list, but with sunshine yellow for day:
+// on a dot that size, pale blue looks like sea.
+const DOT_COLORS = [[-14, [27, 38, 80]], [-6, [72, 80, 140]], [-0.8, [240, 150, 90]], [6, [250, 204, 60]]];
+
+/** The color for a sun altitude, blended from one of the two tables above. */
+function skyColor(altitude, colorTable = SKY_COLORS) {
+  if (altitude <= colorTable[0][0]) return `rgb(${colorTable[0][1]})`;
+  for (let i = 1; i < colorTable.length; i++) {
+    const [lowerAltitude, lowerColor] = colorTable[i - 1], [upperAltitude, upperColor] = colorTable[i];
     if (altitude <= upperAltitude) {
       const share = (altitude - lowerAltitude) / (upperAltitude - lowerAltitude);
       return `rgb(${lowerColor.map((channel, k) => Math.round(channel + (upperColor[k] - channel) * share))})`;
     }
   }
-  return `rgb(${SKY_COLORS.at(-1)[1]})`;
+  return `rgb(${colorTable.at(-1)[1]})`;
 }
 
 
@@ -1363,16 +1374,17 @@ function rebuildWorldLists() {
     || myPlaces.find(place => place.timeZone === deviceTimeZone) || null;
 
   myPlaceItems = myPlaces.map(place => {
-    const listItem = makeElement('li', isHome(place) ? 'home' : ''), textColumn = makeElement('div'), heading = makeElement('h3');
+    const listItem = makeElement('li', isHome(place) ? 'home' : ''), textColumn = makeElement('div', 'place-text'), heading = makeElement('h3');
     const nameButton = makeElement('button', '', place.name);       // turns the globe to this place
     const removeButton = makeElement('button', 'remove-button', '×');
     const item = {
       place, listItem, removeButton,
       time: makeElement('time'),
-      details: makeElement('div', 'details'),   // "Mon, Dec 28, UTC+0, 7 h ahead"
-      skyDot: makeElement('span', 'sky-dot'),   // the sky's color there now
+      details: makeElement('div', 'details'),   // "Mon, UTC+0, 7 h ahead"
+      skyDot: makeElement('span', 'sky-dot'),   // yellow by day, dark blue by night
       offsetMs: 0,
     };
+    item.skyDot.setAttribute('role', 'img'); // so that its label, "Daytime" or "Nighttime", is read out
     nameButton.type = removeButton.type = 'button';
     nameButton.addEventListener('click', () => turnGlobeTo(place));
     removeButton.setAttribute('aria-label', `Remove ${place.name}`);
@@ -1392,7 +1404,7 @@ function rebuildWorldLists() {
   }
 }
 
-/** Once a minute: each listed place's date, offset, hours from the user, and sky color. */
+/** Once a minute: each listed place's weekday, offset, hours from the user, and sky color. */
 function updateWorldList(atMs) {
   for (const item of myPlaceItems) {
     const { place } = item;
@@ -1401,10 +1413,12 @@ function updateWorldList(atMs) {
     const hoursFromUser = (item.offsetMs - deviceOffsetMs) / HOUR;
     const hoursText = +Math.abs(hoursFromUser).toFixed(2); // "5.5", not "5.50"
     const comparison = hoursFromUser ? `${hoursText} h ${hoursFromUser > 0 ? 'ahead' : 'behind'}` : 'same time';
-    setText(item.details, `${formatDate(place.timeZone, atMs, 'short', 'short')}, ${offsetLabel(item.offsetMs)}, ${comparison}`);
+    const weekday = getFormatter(place.timeZone, 'weekday', { weekday: 'short' }).format(atMs); // the full date is in the Daylight view
+    setText(item.details, `${weekday}, ${offsetLabel(item.offsetMs)}, ${comparison}`);
     const altitude = sunAltitude(atMs, place.latitude, place.longitude);
-    item.skyDot.style.background = skyColor(altitude);
+    item.skyDot.style.background = skyColor(altitude, DOT_COLORS);
     item.skyDot.title = altitude > SUNRISE_ALTITUDE ? 'Daytime' : 'Nighttime';
+    item.skyDot.setAttribute('aria-label', item.skyDot.title);
   }
   drawGlobe();
 }
