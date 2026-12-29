@@ -158,7 +158,7 @@ abbr { text-decoration: none; }
 .map-label time { display: block; font-size: 1.65em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .map-label time small { font-size: .55em; font-weight: 400; margin-left: .2em; }
 .map-label.tight { font-size: max(10px, 1.5cqw); } /* Arizona has little room */
-.map-label.tight small { display: none; }
+.map-label.tight small { display: block; margin-left: 0; line-height: 1; } /* so its AM / PM goes underneath */
 .map-note { margin: 12px 0 0; color: var(--muted-text); max-width: 70ch; }
 
 /* ---------- Zone and place lists (beside the map, and beside the globe) ---------- */
@@ -294,8 +294,13 @@ tbody th { font-weight: 700; }
   .zone-list.my-places { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); } /* its name and time share a line, so it needs more width */
   .zone-list li:first-child { border-top: 1px solid var(--divider); }
 }
-/* When the map itself is small, its labels show only hours and minutes */
-@container (max-width: 560px) { .map-label b, .map-label time small, .map-label .seconds { display: none; } .map-label time { font-size: 15px; } .map-label.tight time { font-size: 13px; } }
+/* When the map itself is small, its labels show only hours and minutes, with AM / PM underneath */
+@container (max-width: 560px) {
+  .map-label b, .map-label .seconds { display: none; }
+  .map-label time { font-size: 15px; }
+  .map-label.tight time { font-size: clamp(11px, 4cqw, 13px); }
+  .map-label time small { display: block; margin-left: 0; font-size: 10px; line-height: 1; }
+}
 @media (max-width: 620px) {
   /* The two large clocks stay side by side, at a size that leaves room for the rest of the
      page. Each is three rows (heading, time, date) shared between them (subgrid), so the
