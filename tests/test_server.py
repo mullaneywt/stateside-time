@@ -326,6 +326,9 @@ class SiteNames(unittest.TestCase):
             self.assertTrue(server.is_familiar_name(["other.example.org"]))
             self.assertFalse(server.is_familiar_name(["www.pi.example.com"]))
         self.assertEqual(server.chosen_names(" "), frozenset())
+        # a port after a name is dropped, or the name could never match
+        self.assertEqual(server.chosen_names("Pi.example.com:8080, timepi.example.org.:443 , . ,:80"),
+                         frozenset({"pi.example.com", "timepi.example.org"}))
 
 
 class TimeSource(unittest.TestCase):
