@@ -11,6 +11,19 @@ say() { printf '\n== %s\n' "$1"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 try() { if have "$1"; then "$@" 2>&1; else echo "$1: not installed"; fi; }
 
+# Replaces network addresses and time server names. chrony also writes an IPv4 address as an
+# eight-digit "reference ID", so that goes too when it stands beside an address.
+hide_addresses() {
+  sed -E '
+    s/^([[:space:]]*(server|pool|peer|allow|deny|cmdallow|cmddeny|bindaddress|bindacqaddress|bindcmdaddress|initstepslew)[[:space:]]+).*/\1(left out)/
+    s/([0-9]{1,3}\.){3}[0-9]{1,3}/(address)/g
+    s/([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}/(address)/g
+    s/[0-9A-Fa-f:]*::[0-9A-Fa-f:.]*/(address)/g
+    s/[0-9A-F]{8}( \(|,)\(address\)/(address)\1(address)/g'
+}
+
+{   # everything from here to the end goes through hide_addresses
+
 say "Hardware and system"
 tr -d '\0' < /proc/device-tree/model 2>/dev/null; echo
 grep -E '^(PRETTY_NAME|VERSION_CODENAME)=' /etc/os-release
@@ -105,3 +118,4 @@ if have ufw; then echo "ufw is installed; for its rules run:  sudo ufw status"; 
 have nft && echo "nftables is installed; for its rules run:  sudo nft list ruleset"
 
 say "Done"
+} | hide_addresses

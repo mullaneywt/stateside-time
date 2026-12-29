@@ -29,5 +29,5 @@ body:
     id: clock
     attributes:
       label: For time problems, what does the server say?
-      description: The output of http://<address>:8080/api/time, and of `chronyc tracking` on the host if you can.
+      description: The output of http://<address>:8080/api/time, and of `chronyc tracking` on the host if you can. This page is public, so take out addresses and positions first.
       render: text

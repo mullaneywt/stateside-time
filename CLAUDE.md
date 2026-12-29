@@ -56,6 +56,20 @@ In practice:
   is not understood and the visitor gets the starting list, so once the project has
   real users, ask before renaming them again.
 
+## Personal data (standing rule from the owner)
+
+This repository is public, so the owner's coordinates, location data, network addresses,
+passwords and keys must never reach it: not in files, sample data, commit messages, issues
+or pull requests. Anything pushed is public at once, and deleting it later leaves it in the
+history.
+
+- Run `python tools/check-personal-data.py` before every push. "Build and test" runs it too, but
+  only after the push. It can't judge images or prose, so read those.
+- Satellite numbers and directions, precision figures and ECEF figures count as location data,
+  because with the time they narrow down where the receiver is. Everything of that kind in
+  `tests/pi-output` is made up, and must stay so.
+- If personal data is found, tell the owner at once and propose how to remove it.
+
 ## Rules for the code
 
 - `index.html` is the whole page: one file, no build step, nothing fetched at run time
