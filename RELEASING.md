@@ -4,6 +4,21 @@ Only the owner releases. Creating a tag on `main` makes GitHub build and check t
 nothing is uploaded until the owner has read the result and approved it. Never build and
 push an image from a PC or a Pi, where private settings or edited files could slip in.
 
+## On hold
+
+The owner paused this on 2026-12-29, so nothing is on Docker Hub. Creating a tag does not start
+a release, and Docker only builds from source. To switch it back on:
+
+1. In `.github/workflows/release.yml`, replace the `workflow_dispatch:` line with the two lines
+   commented out below it, and remove the "PAUSED" note.
+2. Do the setup below, then make the first release. `compose.yaml` must not name the published
+   image before it exists.
+3. In `compose.yaml`, replace the `image:` and `pull_policy:` lines of `stateside-time` with
+   `image: mullaneywt/stateside-time:${STATESIDE_TIME_VERSION:-latest}`, and keep `build: .`.
+   People can then run `docker compose pull`, or go on building with `up -d --build`.
+4. Describe both ways under "Updating" in `SETUP.md`, add `STATESIDE_TIME_VERSION` to
+   `.env.example`, and remove the notes that this is on hold here, in `README.md` and in `CLAUDE.md`.
+
 ## Setting it up, once
 
 Do these in order. The approval rule must exist before the token does.
@@ -33,7 +48,7 @@ Do these in order. The approval rule must exist before the token does.
    image. There should be four: `LICENSE`, `THIRD-PARTY.txt`, `index.html` and `server.py`.
 5. Choose **Review deployments**, then approve. The image is uploaded under its version and
    as `latest`.
-6. Update the Pi (`SETUP.md`, "Updating") and check the page.
+6. Update the Pi from the published image and check the page.
 
 People who run the image get security fixes to Python and Alpine only through a new release.
 Aim for one a month when Dependabot has updated the base image, and sooner for a serious fix.
