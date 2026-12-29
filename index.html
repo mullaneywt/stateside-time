@@ -27,6 +27,9 @@
        local     only this page's own server
        internet  only Cloudflare -->
 <meta name="time-source" content="auto">
+<!-- Whether the Time source page is offered when this page's own server gives the time: yes or no.
+     server.py writes "no" here when STATUS_PAGE is off or the time source is "internet", and then doesn't give the figures either. -->
+<meta name="status-page" content="yes">
 <meta name="color-scheme" content="light dark">
 <title>Stateside Time</title>
 <!-- The page's icon: the lower 48 states, simplified, in the map's Pacific, Mountain, Central
@@ -385,7 +388,8 @@ tbody th { font-weight: 700; }
        The script changes its text when the page changes. -->
   <h1 class="visually-hidden" id="page-title">Stateside Time</h1>
   <!-- The "pages" are one document. The script reads the #stateside / #world / #source part
-       of the address. The third link stays hidden unless this page's own server gives the time. -->
+       of the address. The third link stays hidden unless this page's own server gives the time
+       and the "status-page" setting in the head is "yes". -->
   <nav aria-label="Pages">
     <a href="#stateside" aria-current="page">Stateside Time</a>
     <a href="#world">World Time</a>
@@ -2112,6 +2116,8 @@ new ResizeObserver(() => drawGlobe()).observe(globeCanvas);
 const PAGE_NAMES = { stateside: 'Stateside Time', world: 'World Time', source: 'Time source' };
 let currentView = 'map';        // 'map' (the map or the globe) or 'daylight'
 let clockPage = 'stateside';    // 'stateside' or 'world': the one last shown, remembered between visits
+// Whether the time source page may be offered at all, from the <meta name="status-page"> tag in the head
+const isSourcePageAllowed = document.querySelector('meta[name=status-page]').content === 'yes';
 let currentPage = 'stateside';  // the page on screen: clockPage, or 'source'
 try {
   const savedView = localStorage.getItem('view');
@@ -2135,7 +2141,7 @@ function showCurrentPage() {
   if (requested === 'world' || requested === 'stateside') currentPage = clockPage = requested;
   // Until the first check has found out where the time comes from (timeSource is null),
   // the time source page is given the benefit of the doubt.
-  else if (requested === 'source' && timeSource !== 'internet') currentPage = 'source';
+  else if (requested === 'source' && isSourcePageAllowed && timeSource !== 'internet') currentPage = 'source';
   else currentPage = clockPage;
   try { localStorage.setItem('page', clockPage); } catch {}
   if (requested !== currentPage) history.replaceState(null, '', '#' + currentPage); // put the page in the address without adding a Back step
@@ -2157,7 +2163,8 @@ function showCurrentPage() {
 
 
 /* ---------- 14. Time source page ----------
-   Shown at #source, and only when this page's own server gives the time. Every 10
+   Shown at #source, and only when this page's own server gives the time and the
+   "status-page" setting allows it. Every 10
    seconds it asks the server (api/status) what chrony and the GPS receiver report:
 
      tracking   chrony's view of the clock: what it follows, how far off it is
@@ -2461,9 +2468,9 @@ async function refreshSourceDetails() {
 }
 
 /** Shows the link to the time source page while this page's own server gives the
-    time, and leaves that page if it turns out there is no such server. */
+    time (unless that page is switched off), and leaves that page if it turns out there is no such server. */
 function updateSourceLink() {
-  byId('source-link').hidden = timeSource !== 'local';
+  byId('source-link').hidden = !isSourcePageAllowed || timeSource !== 'local';
   if (currentPage === 'source' && timeSource === 'internet') showCurrentPage();
 }
 

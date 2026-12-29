@@ -24,6 +24,7 @@ These are:
 - getting the GPS position, or the satellites' numbers or exact directions, out of a server started with
   `--hide-position`. (That its approximate directions still give away the area is known;
   `SETUP.md` says how much.)
+- getting `/api/status` to answer at all on a server started with `--status-page no`
 - getting `/api/status` to answer a browser under a website name the owner hasn't allowed
 - crashing it, hanging it, or tying it up from a single client
 - getting the page to run script or show content that didn't come from `index.html`

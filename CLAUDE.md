@@ -95,6 +95,11 @@ history.
   An unknown value means `all`. The server does the removing; it must never become something
   a visitor can switch from the browser. Before adding any GPS figure to `/api/status`, ask
   whether it helps work the position out, and leave it out of `all` unless it plainly doesn't.
+- `STATUS_PAGE=no` (or `--status-page no`) turns the Time source view off: the server stops answering
+  `/api/status`, and the page hides the link. An unknown value means `no`. `TIME_SOURCE=internet` always turns it off.
+- The public demo on GitHub Pages is `index.html` with internet time and the Time source view off, made
+  by `tools/build-demo.py`; `DEMO.md` has the steps. The owner turns it on and off. Never put a
+  receiver's data in it.
 - `/api/status` answers only under names no outsider can own (`is_familiar_name` in `server.py`),
   so that a website can't point its own name at the Pi and read the position through a
   visitor's browser. Never add an ending that can be registered on the internet to
@@ -127,6 +132,8 @@ history.
   under our name. Once images are published nobody can edit them, so anything a user may need to change must be a setting, not an edit.
 
 ## Not yet tested
+
+- `.github/workflows/demo.yml` has never run: it is skipped until the owner turns GitHub Pages on.
 
 - `.github/workflows/release.yml` has never run: it is paused, and needs the owner's setup and a tag. The image
   check it relies on (`tools/check-image.sh`) runs on every push, on emulated Pi processors.

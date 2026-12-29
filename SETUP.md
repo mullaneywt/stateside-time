@@ -69,7 +69,25 @@ with a GPS receiver, the fix, the position and a plot of the satellites overhead
   because that source is missing `noselect`. It only numbers the seconds for PPS, so the time
   is still right as long as PPS is "selected". With `noselect` it shows as "not selectable".
 - **To choose how much it gives away**, see "Hiding where the receiver is" below.
+- **To turn it off**, see the next section.
 - The same figures are at `http://<pi address>:8080/api/status`.
+
+## Turning the Time source view off
+
+With `STATUS_PAGE=no` the link is gone, the server doesn't answer `/api/status`, and it doesn't
+read the GPS receiver's reports or chrony's list of sources. The clocks still work.
+
+- In Docker, put `STATUS_PAGE=no` in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --status-page no` to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+With `TIME_SOURCE=internet` this happens by itself: the time shown isn't the Pi's, and Cloudflare
+reports nothing about its own clock that the page could show instead.
+
+The line under the clocks still names what the Pi is synced to, such as PPS. `STATUS_PAGE` is set
+on the Pi only, and nothing in the browser can change it. The default is `yes`, and a value the server
+doesn't recognize counts as `no`.
 
 ## Hiding where the receiver is
 

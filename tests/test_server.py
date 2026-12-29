@@ -353,6 +353,31 @@ class TimeSource(unittest.TestCase):
             self.assertEqual(server.chosen_time_source("lcoal"), "local")
 
 
+class StatusPage(unittest.TestCase):
+    """STATUS_PAGE=no turns the Time source view off. LiveServer checks that /api/status is gone too."""
+
+    def test_changes_only_the_pages_setting(self):
+        original = server.PAGE.read_bytes()
+        for offered, expected in ((True, original), (False, original.replace(
+                b'<meta name="status-page" content="yes">', b'<meta name="status-page" content="no">'))):
+            with mock.patch.multiple(server, status_page=offered, _page=(None, b"", "")):
+                self.assertEqual(server.page()[0], expected)
+        self.assertNotEqual(original, expected)
+
+    def test_reads_the_setting(self):
+        for setting, offered in (("", True), (" Yes ", True), ("on", True), ("no", False), ("OFF", False)):
+            self.assertEqual(server.chosen_status_page(setting), offered, setting)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(server.chosen_status_page("nno"))
+
+    def test_details_are_not_read_when_off(self):
+        with mock.patch.multiple(server, status_page=False, chrony_report=mock.Mock(return_value=None)), \
+                mock.patch.object(server, "source_details") as read_details, \
+                mock.patch.object(server.Handler, "status", server.Handler.status):
+            server.read_clock()
+        read_details.assert_not_called()
+
+
 class LiveServer(unittest.TestCase):
     """Starts the real server on a spare port and sends it requests no browser would."""
 
@@ -387,6 +412,10 @@ class LiveServer(unittest.TestCase):
 
     def test_status_is_given_under_the_servers_own_address(self):
         self.assertTrue(self.status_reply(b"Host: 127.0.0.1:%d\r\n" % self.port).startswith(b"HTTP/1.1 200 "))
+
+    def test_status_is_gone_when_the_status_page_is_off(self):
+        with mock.patch.object(server, "status_page", False):
+            self.assertTrue(self.status_reply(b"Host: 127.0.0.1\r\n").startswith(b"HTTP/1.1 404 "))
 
     def test_status_is_refused_under_names_made_to_look_familiar(self):
         for host_lines in (b"Host: website.example\r\n",
