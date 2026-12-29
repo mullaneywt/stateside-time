@@ -99,11 +99,13 @@ the region, with a best guess about 245 km off, and a day of recording narrowed 
 15 km. Use `yes` for casual viewers, and `all` if someone who sees the page must not learn the
 area. With `all`, `cgps` on the Pi itself still shows the satellites and their signal.
 
-The shifts that `yes` uses come from a random secret the server makes for itself, and must not
-change. In Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
+The shifts that `yes` uses come from a random seed the server makes for itself (a file named
+`offset-seed`), and must not change. Keep that file private: with it, the shifts can be undone.
+In Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
 deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the `StateDirectory`
-line in the current `stateside-time.service`. If the server can't keep the secret, it leaves
-the directions out and says so in its log.
+line in the current `stateside-time.service`. If the server can't keep the seed, it leaves
+the directions out and says so in its log. (The file was first named `direction-secret`. The
+server renames one it finds, so the shifts stay as they were.)
 
 ## Names the Time source view works under
 
@@ -155,6 +157,14 @@ The server has no login or encryption, so keep it on your own network:
   Tailscale, add that range to `IPAddressAllow` in the service file.
 - It listens on IPv4 only. If `raspberrypi.local` is slow to connect, use the
   Pi's IPv4 address.
+- In Docker, neither of the last two points holds: Docker offers the port on every address the Pi
+  has, IPv6 included, to any sender, and it goes around a firewall such as `ufw`. To offer it on
+  one address only, put that address in front of the port in `compose.yaml`, as the comment
+  there shows.
+
+The server drops a request that takes more than 20 seconds to arrive or is larger than 32 KB,
+and allows one address 16 connections at a time (64 in Docker). That keeps one misbehaving
+device from using up the Pi's memory, but several working together can still keep others out.
 
 To see how tightly the service is locked down:
 

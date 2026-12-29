@@ -41,6 +41,12 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 128m
+    # The server logs little, but Docker keeps a container's log for ever unless told otherwise
+    logging: &small_log
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
 
   # Optional: HTTPS in front of the server above. See Caddyfile.
   https:
@@ -65,8 +71,11 @@ services:
       - ALL
     cap_add:
       - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     pids_limit: 256
     mem_limit: 128m
+    logging: *small_log
 
 volumes:
   private_state:
