@@ -177,8 +177,11 @@ abbr { text-decoration: none; }
 /* ---------- World page: globe, search box, the user's own places ---------- */
 .world-layout { grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
 .globe-panel { order: 2; container-type: inline-size; }
-.globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; touch-action: pan-y; border-radius: 6px; scroll-margin-top: 12px; }
+.globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; border-radius: 6px; scroll-margin-top: 12px; }
 .globe-panel canvas.dragging { cursor: grabbing; }
+/* A finger on the globe turns it instead of scrolling the page, so on a touch screen the globe
+   is kept shorter than the window: there is always somewhere else to put a finger and scroll */
+@media (pointer: coarse) { .globe-panel canvas { height: min(640px, 100cqw, 80vh); } }
 .globe-panel .map-note { text-align: center; max-width: none; }
 
 .place-search { position: relative; margin-bottom: 8px; }
@@ -1995,8 +1998,21 @@ function turnGlobeTo(place) {
 
 // Dragging with mouse, finger or pen. `drag` holds where the drag began.
 let drag = null;
+
+/** Whether a mouse or touch position is on the globe itself, and not in the corners round it. */
+function isOnGlobe({ clientX, clientY }) {
+  const { left, top, width, height } = globeCanvas.getBoundingClientRect();
+  return Math.hypot(clientX - left - width / 2, clientY - top - height / 2) <= globeProjection.scale();
+}
+
+// A finger on the globe must not scroll the page as well. Only cancelling the touch as it
+// starts prevents that; the CSS way (touch-action) would cover the corners too.
+globeCanvas.addEventListener('touchstart', event => {
+  if (event.touches.length === 1 && isOnGlobe(event.touches[0])) event.preventDefault();
+}, { passive: false });
 globeCanvas.addEventListener('pointerdown', event => {
   if (event.button) return; // main button only
+  if (event.pointerType === 'touch' && !isOnGlobe(event)) return; // this finger is scrolling the page
   stopGlide();
   drag = { x: event.clientX, y: event.clientY, rotation: globeRotation.slice() };
   globeCanvas.setPointerCapture(event.pointerId); // keep receiving moves even outside the canvas
