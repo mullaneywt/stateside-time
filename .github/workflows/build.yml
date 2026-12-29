@@ -36,6 +36,22 @@ jobs:
           curl -fsS -o /dev/null -D headers.txt http://127.0.0.1:8080/
           grep -qi '^content-security-policy:.*sha256-' headers.txt
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/server.py)" = 404
+      - name: Ask it about its sources, with and without the GPS position
+        run: |
+          echo '#,*,PPS,0,4,377,12,0.000000312,0.000000250,0.000000512' > sources
+          echo '{"class":"TPV","mode":3,"lat":12.5,"lon":-45.25,"altMSL":100.0}' > gps
+          echo '{"class":"SKY","hdop":0.9,"satellites":[{"PRN":5,"gnssid":0,"svid":5,"el":62,"az":45,"ss":41,"used":true}]}' >> gps
+          touch tracking
+          sleep 11   # the server rereads the files every 10 seconds
+          curl -fsS http://127.0.0.1:8080/api/status | tee status.json
+          grep -q '"latitude": 12.5' status.json
+          grep -q '"state": "selected"' status.json
+          grep -q '"system": "GPS"' status.json
+          HIDE_POSITION=yes python server.py --port 8081 --bind 127.0.0.1 --status-file tracking &
+          sleep 2
+          curl -fsS http://127.0.0.1:8081/api/status | tee hidden.json
+          grep -q '"positionHidden": true' hidden.json
+          if grep -q '12.5' hidden.json; then echo 'position leaked'; exit 1; fi
 
   container:
     name: Container
@@ -66,6 +82,7 @@ jobs:
           cat time.json
           grep -q '"synced": true' time.json
           curl -fsS -o /dev/null http://127.0.0.1:9090/
+          curl -fsS http://127.0.0.1:9090/api/status | grep -q '"referenceName": "PPS"'
       - name: It reports healthy and stops promptly
         run: |
           for i in $(seq 45); do

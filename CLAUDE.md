@@ -72,8 +72,11 @@ In practice:
   country's own summer-time rules apply. Never hard-code offsets or changeover dates.
 - Anything embedded from elsewhere needs its licence recorded in `THIRD-PARTY.txt`.
   Downloading something new needs the owner's go-ahead first.
-- The block in `index.html` between the `TESTING ONLY` markers simulates a wrong device
-  clock. It stays until the owner says it's time for production.
+- The "Time source" page shows the GPS position by default. `--hide-position` (or
+  `HIDE_POSITION=yes`) removes it on the server; it must never become something a
+  visitor can switch from the browser.
+- gpsd, like chrony, runs on the host. The container reads the `gps` and `sources`
+  files that `stateside-time-status.service` writes beside `tracking`.
 - The server has no login and no encryption of its own, by design. It is for a trusted
   network. Don't add features that assume it is safe on the open internet.
 
@@ -98,5 +101,7 @@ In practice:
 
 - Nothing has run on a real Pi with GPS: the server, both systemd units, the Docker
   setup, `tools/pi-check.sh`.
+- The Time source page has only seen made-up chrony and gpsd data. The real output of
+  `chronyc -c sources` and `gpspipe -w`, and the status service's gpspipe step, are unchecked.
 - The timing jitter added by the HTTPS front end has not been measured.
 - No sleep/wake test on a real phone.

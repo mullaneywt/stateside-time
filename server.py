@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Serves the Stateside Time page and this machine's clock. Standard library only.
 
-    python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
+    python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH] [--hide-position]
 
-In a container, chrony stays on the host. Something there writes the output of
-`chronyc -n -c tracking` to a file every few seconds, and --status-file reads it.
+In a container, chrony and gpsd stay on the host. A service there
+(stateside-time-status.service) writes their status to files every few seconds, and
+--status-file names the first of them.
 
 The clock is only as good as the system clock, so keep that disciplined with
 chrony (or ntpd / systemd-timesyncd) using your GPS or NTP source.
@@ -14,19 +15,24 @@ There is no login and no encryption: run it on a network you trust.
 What it serves, and nothing else:
     /  and  /index.html    the page (index.html beside this file)
     /api/time              this machine's clock and whether it is synchronized, as JSON
+    /api/status            what chrony and the GPS receiver report, as JSON, for the
+                           page's "Time source" view
 
 How this file is laid out:
     1. Settings
     2. The page and its security policy
     3. Clock status      is this machine's clock synchronized, and to what?
-    4. Handler           answers one request
-    5. Server            limits how many connections are open at once
-    6. Startup
+    4. Source details    chrony's figures, its sources, and the GPS satellites
+    5. Handler           answers one request
+    6. Server            limits how many connections are open at once
+    7. Startup
 """
 import argparse
 import base64
 import hashlib
 import json
+import math
+import os
 import re
 import shutil
 import signal
@@ -50,6 +56,10 @@ MAX_PER_CLIENT = 16    # from one address
 #   stratum  steps away from a reference clock: 1 is directly on GPS
 #   errorMs  the most the clock is likely to be off, in milliseconds
 UNKNOWN = {"synced": None, "source": None, "stratum": None, "errorMs": None}
+# What /api/status reports when nothing is known. Each part is None until there is fresh data.
+NO_DETAILS = {"tracking": None, "sources": None, "gps": None}
+STATUS_FILE = None     # set by --status-file: where the host writes `chronyc -n -c tracking`
+HIDE_POSITION = False  # set by --hide-position: leave the GPS position out of /api/status
 
 
 # ---------- 2. The page and its security policy ----------
@@ -99,6 +109,11 @@ REFERENCE_NAME = 1      # the source's name or address
 STRATUM = 2
 LAST_UPDATE_TIME = 3    # when the clock was last corrected, as Unix time
 SYSTEM_TIME_OFFSET = 4  # how far the clock is from where chrony wants it, in seconds
+LAST_OFFSET = 5         # the offset measured at the last correction, in seconds
+RMS_OFFSET = 6          # the long-run average size of the offset, in seconds
+FREQUENCY = 7           # how fast or slow the machine's crystal runs, in parts per million
+RESIDUAL_FREQUENCY = 8  # the part of that not yet corrected, in parts per million
+SKEW = 9                # how uncertain the frequency figure is, in parts per million
 ROOT_DELAY = 10         # network delay to the reference clock, in seconds
 ROOT_DISPERSION = 11    # accumulated uncertainty, in seconds
 UPDATE_INTERVAL = 12    # seconds between corrections
@@ -129,40 +144,232 @@ def parse_chrony(line, now):
     }
 
 
-STATUS_FILE = None  # set by --status-file
+def status_text(report, max_bytes):
+    """Returns one of the files the host writes beside the status file ("tracking",
+    "sources" or "gps"), or None if it is missing or stale. If the writer stops, the
+    files go stale and we stop trusting them."""
+    path = STATUS_FILE if report == "tracking" else STATUS_FILE.with_name(report)
+    try:
+        if abs(time.time() - path.stat().st_mtime) > STATUS_MAX_AGE:
+            return None
+        with path.open(encoding="utf-8", errors="replace") as status_file:
+            return status_file.read(max_bytes).strip() or None
+    except OSError:
+        return None
 
 
-def clock_status():
-    """Returns the clock's status in the shape of UNKNOWN, by whichever means is available:
-    the status file (containers), chrony, or failing that systemd's timedatectl."""
+def chrony_report(report):
+    """Returns what `chronyc -n -c <report>` prints ("tracking" or "sources"), from the
+    host's file in a container or by running chronyc here. None if there is no answer."""
     if STATUS_FILE:
-        # Written on the host. If the writer stops, the file goes stale and we stop trusting it.
-        try:
-            now = time.time()
-            if abs(now - STATUS_FILE.stat().st_mtime) <= STATUS_MAX_AGE:
-                with STATUS_FILE.open(encoding="utf-8", errors="replace") as status_file:
-                    return parse_chrony(status_file.read(2000).strip(), now)
-        except (OSError, IndexError, ValueError):
-            pass
-        return dict(UNKNOWN)
+        return status_text(report, 20000)
     if shutil.which("chronyc"):
         # -n: no reverse DNS lookup, which can hang on a network with no internet
-        line = run_command("chronyc", "-n", "-c", "tracking")
-        if line:
-            try:
-                return parse_chrony(line, time.time())
-            except (IndexError, ValueError):
-                pass
-        return dict(UNKNOWN)  # chrony is installed but not answering
+        return run_command("chronyc", "-n", "-c", report) or None
+    return None
+
+
+def clock_status(tracking_line):
+    """Returns the clock's status in the shape of UNKNOWN. `tracking_line` is chrony's
+    tracking report, or None if chrony gave none."""
+    if tracking_line:
+        try:
+            return parse_chrony(tracking_line, time.time())
+        except (IndexError, ValueError):
+            pass
     status = dict(UNKNOWN)
-    # No chrony: systemd can at least say whether something is keeping the clock in step
-    answer = run_command("timedatectl", "show", "-p", "NTPSynchronized", "--value")
-    if answer in ("yes", "no"):
-        status["synced"] = answer == "yes"
+    if not STATUS_FILE and not shutil.which("chronyc"):
+        # No chrony: systemd can at least say whether something is keeping the clock in step
+        answer = run_command("timedatectl", "show", "-p", "NTPSynchronized", "--value")
+        if answer in ("yes", "no"):
+            status["synced"] = answer == "yes"
     return status
 
 
-# ---------- 4. Handler ----------
+# ---------- 4. Source details ----------
+# Everything here ends up on the page's "Time source" view. It comes from other
+# programs, so every value is checked: numbers must be real numbers in a sane range,
+# and text is cut down to plain characters.
+
+def clean_text(value, max_length=40):
+    """Returns `value` as short text with only plain characters."""
+    return re.sub(r"[^\w .:()/+-]", "", str(value))[:max_length]
+
+
+def clean_number(value, low=-1e9, high=1e9):
+    """Returns `value` as a number if it is one and lies between `low` and `high`, else None."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and low <= number <= high else None
+
+
+def tracking_details(line, now):
+    """Reads `chronyc -n -c tracking` in full, for display. `now` is the current Unix time."""
+    fields = line.split(",")
+    last_update = clean_number(fields[LAST_UPDATE_TIME], 0, 1e11)
+    return {
+        "referenceId": clean_text(fields[REFERENCE_ID], 8),
+        "referenceName": clean_text(fields[REFERENCE_NAME]),
+        "stratum": clean_number(fields[STRATUM], 0, 16),
+        # zero means chrony has never corrected the clock
+        "secondsSinceUpdate": round(now - last_update, 1) if last_update else None,
+        "systemOffsetSeconds": clean_number(fields[SYSTEM_TIME_OFFSET]),
+        "lastOffsetSeconds": clean_number(fields[LAST_OFFSET]),
+        "rmsOffsetSeconds": clean_number(fields[RMS_OFFSET]),
+        "frequencyPpm": clean_number(fields[FREQUENCY]),
+        "residualFrequencyPpm": clean_number(fields[RESIDUAL_FREQUENCY]),
+        "skewPpm": clean_number(fields[SKEW]),
+        "rootDelaySeconds": clean_number(fields[ROOT_DELAY]),
+        "rootDispersionSeconds": clean_number(fields[ROOT_DISPERSION]),
+        "updateIntervalSeconds": clean_number(fields[UPDATE_INTERVAL]),
+        "leapStatus": clean_text(fields[LEAP_STATUS]),
+    }
+
+
+# `chronyc -c sources` prints one comma-separated line per source. Its first two
+# columns are single characters, spelled out here in words for the page.
+SOURCE_KINDS = {"^": "server", "=": "peer", "#": "reference clock"}
+SOURCE_STATES = {"*": "selected", "+": "combined", "-": "not combined",
+                 "x": "may be wrong", "~": "too variable", "?": "unusable"}
+MAX_SOURCES = 32
+
+
+def sources_details(text):
+    """Reads `chronyc -n -c sources`: a list with one entry per source."""
+    sources = []
+    for line in text.splitlines()[:MAX_SOURCES]:
+        # kind, state, name, stratum, poll, reach, last heard, adjusted offset, measured offset, error
+        fields = line.split(",")
+        if len(fields) < 10:
+            continue
+        poll_exponent = clean_number(fields[4], -10, 24)  # the poll interval is 2 to this power, in seconds
+        try:
+            # "reach" is the last eight polls as octal digits, one bit per poll: 377 is all eight answered
+            answers_of_last_8 = bin(int(fields[5], 8) & 0xFF).count("1")
+        except ValueError:
+            answers_of_last_8 = None
+        sources.append({
+            "kind": SOURCE_KINDS.get(fields[0], "source"),
+            "state": SOURCE_STATES.get(fields[1], "unknown"),
+            "name": clean_text(fields[2]),
+            "stratum": clean_number(fields[3], 0, 16),
+            "pollSeconds": 2.0 ** poll_exponent if poll_exponent is not None else None,
+            "answersOfLast8": answers_of_last_8,
+            "secondsSinceHeard": clean_number(fields[6], 0, 1e8),  # a source never heard reports a huge number
+            "offsetSeconds": clean_number(fields[7]),
+            "errorSeconds": clean_number(fields[9]),
+        })
+    return sources
+
+
+# gpsd numbers each satellite system ("gnssid"). Older versions of gpsd leave it out.
+SATELLITE_SYSTEMS = {0: "GPS", 1: "SBAS", 2: "Galileo", 3: "BeiDou", 4: "IMES", 5: "QZSS", 6: "GLONASS", 7: "NavIC"}
+FIX_KINDS = {0: "none", 1: "none", 2: "2D", 3: "3D"}  # gpsd's "mode"
+MAX_SATELLITES = 80
+
+
+def gps_reports():
+    """Returns gpsd's recent reports, one JSON object per line: from the host's file in a
+    container, or by listening to gpsd here for a few seconds. None if there are none."""
+    if STATUS_FILE:
+        return status_text("gps", 400000)
+    if not shutil.which("gpspipe"):
+        return None
+    try:
+        # -w: gpsd's own JSON reports. -n 12: stop after twelve lines; with no receiver
+        # attached that never comes, so the timeout ends it.
+        output = subprocess.run(["gpspipe", "-w", "-n", "12"], capture_output=True, timeout=4).stdout
+    except subprocess.TimeoutExpired as expired:
+        output = expired.stdout or b""
+    except OSError:
+        return None
+    return output.decode("utf-8", "replace").strip() or None
+
+
+def gps_details(text):
+    """Reads gpsd's reports: the latest fix (a "TPV" report) and the latest list of
+    satellites (a "SKY" report). Returns None if there is neither."""
+    fix = sky = precision = None
+    for line in text.splitlines()[-40:]:
+        try:
+            report = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(report, dict):
+            continue
+        if report.get("class") == "TPV":
+            fix = report
+        elif report.get("class") == "SKY":
+            # Newer versions of gpsd split this in two: one report with the satellites,
+            # another with only the precision figures.
+            if isinstance(report.get("satellites"), list):
+                sky = report
+            if "hdop" in report:
+                precision = report
+    if fix is None and sky is None:
+        return None
+    fix, precision = fix or {}, precision or {}
+
+    satellites = []
+    for satellite in (sky or {}).get("satellites", [])[:MAX_SATELLITES]:
+        if not isinstance(satellite, dict):
+            continue
+        number = clean_number(satellite.get("PRN"), 0, 1000)
+        system = SATELLITE_SYSTEMS.get(satellite.get("gnssid"))
+        if system is None and number is not None:
+            # No system given: the old numbering puts GPS at 1-32, SBAS at 33-64, GLONASS at 65-96
+            system = "GPS" if number <= 32 else "SBAS" if number <= 64 else "GLONASS" if number <= 96 else "Other"
+        satellites.append({
+            "system": system or "Other",
+            "number": clean_number(satellite.get("svid"), 0, 1000) or number,  # its number within its own system
+            "elevation": clean_number(satellite.get("el"), -90, 90),   # degrees above the horizon
+            "azimuth": clean_number(satellite.get("az"), 0, 360),      # degrees clockwise from north
+            "signal": clean_number(satellite.get("ss"), 0, 100),       # strength in dB-Hz; above 30 is good
+            "used": satellite.get("used") is True,                     # whether the fix uses it
+        })
+
+    details = {
+        "fix": FIX_KINDS.get(fix.get("mode")),
+        "time": clean_text(fix.get("time", ""), 30) or None,
+        "timeErrorSeconds": clean_number(fix.get("ept"), 0, 1e6),
+        "horizontalErrorMeters": clean_number(fix.get("eph"), 0, 1e7),
+        # "dilution of precision": how well spread the satellites are. Lower is better; under 2 is good.
+        "horizontalDilution": clean_number(precision.get("hdop"), 0, 100),
+        "positionDilution": clean_number(precision.get("pdop"), 0, 100),
+        "satellites": satellites,
+        "positionHidden": HIDE_POSITION,
+        "position": None,
+    }
+    latitude = clean_number(fix.get("lat"), -90, 90)
+    longitude = clean_number(fix.get("lon"), -180, 180)
+    if not HIDE_POSITION and details["fix"] in ("2D", "3D") and latitude is not None and longitude is not None:
+        details["position"] = {
+            "latitude": latitude,
+            "longitude": longitude,
+            "altitudeMeters": clean_number(fix.get("altMSL", fix.get("alt")), -1000, 100000),  # above sea level
+        }
+    return details
+
+
+def source_details(tracking_line):
+    """Returns everything /api/status reports, in the shape of NO_DETAILS. A part that
+    can't be read is left as None; it never stops the others."""
+    details = dict(NO_DETAILS)
+    for part, read, text in (
+            ("tracking", lambda text: tracking_details(text, time.time()), tracking_line),
+            ("sources", sources_details, chrony_report("sources")),
+            ("gps", gps_details, gps_reports())):
+        if text:
+            try:
+                details[part] = read(text)
+            except (IndexError, ValueError, TypeError, AttributeError):
+                pass
+    return details
+
+
+# ---------- 5. Handler ----------
 
 class Handler(BaseHTTPRequestHandler):
     """Answers one request. GET and HEAD only; anything else gets the library's "501"."""
@@ -170,7 +377,9 @@ class Handler(BaseHTTPRequestHandler):
     disable_nagle_algorithm = True
     wbufsize = -1  # send headers and body together
     timeout = 10
-    status = (dict(UNKNOWN), 0.0)  # the status, and when it was read (monotonic)
+    # Both are refreshed in the background by watch_clock, and read by every request
+    status = (dict(UNKNOWN), 0.0)       # the clock's status, and when it was read (monotonic)
+    details = (dict(NO_DETAILS), 0.0)   # the source details, and when they were read
 
     def version_string(self):
         return "StatesideTime"
@@ -190,6 +399,13 @@ class Handler(BaseHTTPRequestHandler):
             # the two, with its own send and receive times, to cancel out network delay.
             body = dict(status, received=received / 1e6)
             body["sent"] = time.time_ns() / 1e6  # last thing before replying
+            self.reply(200, "application/json", json.dumps(body).encode())
+        elif path == "/api/status":
+            status, status_read_at = Handler.status
+            details, details_read_at = Handler.details
+            now = time.monotonic()
+            body = dict(details if now - details_read_at <= STATUS_MAX_AGE else NO_DETAILS,
+                        clock=status if now - status_read_at <= STATUS_MAX_AGE else UNKNOWN)
             self.reply(200, "application/json", json.dumps(body).encode())
         elif path in ("/", "/index.html"):
             try:
@@ -225,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
         pass  # routine requests would only wear out the SD card
 
 
-# ---------- 5. Server ----------
+# ---------- 6. Server ----------
 
 class Server(ThreadingHTTPServer):
     """One thread per connection, with limits on how many may be open: in total, and from
@@ -275,40 +491,59 @@ class Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-# ---------- 6. Startup ----------
+# ---------- 7. Startup ----------
+
+def read_clock():
+    """Reads the clock's status and the source details once, and stores both for requests."""
+    tracking_line = chrony_report("tracking")
+    try:
+        status = clock_status(tracking_line)
+    except Exception as err:  # never leave a stale "synced" behind
+        print(f"Clock status check failed: {err!r}", file=sys.stderr, flush=True)
+        status = dict(UNKNOWN)
+    Handler.status = (status, time.monotonic())  # stored first: listening to the GPS below takes seconds
+    try:
+        details = source_details(tracking_line)
+    except Exception as err:
+        print(f"Source details check failed: {err!r}", file=sys.stderr, flush=True)
+        details = dict(NO_DETAILS)
+    Handler.details = (details, time.monotonic())
+
 
 def watch_clock():
-    """Runs in the background, refreshing the clock status every STATUS_EVERY seconds.
-    Requests read the stored status, so no request ever waits for chronyc."""
+    """Runs in the background, refreshing the stored status every STATUS_EVERY seconds.
+    Requests read what is stored, so no request ever waits for chronyc or gpsd."""
     while True:
-        try:
-            status = clock_status()
-        except Exception as err:  # never let this thread die with a stale "synced"
-            print(f"Clock status check failed: {err!r}", file=sys.stderr, flush=True)
-            status = dict(UNKNOWN)
-        Handler.status = (status, time.monotonic())
         time.sleep(STATUS_EVERY)
+        read_clock()
 
 
 def main():
-    global STATUS_FILE, MAX_PER_CLIENT
+    global STATUS_FILE, MAX_PER_CLIENT, HIDE_POSITION
     parser = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
     parser.add_argument("--status-file", type=Path, metavar="PATH",
                     help="read the clock status from this file (the output of `chronyc -n -c tracking`) "
-                         "instead of running chronyc here")
+                         "instead of running chronyc here; files named `sources` and `gps` beside it "
+                         "are read too")
+    # The environment variable is for containers, where it is easier to set than an option.
+    hide_by_default = os.environ.get("HIDE_POSITION", "").strip().lower() in ("1", "true", "yes", "on")
+    parser.add_argument("--hide-position", action="store_true", default=hide_by_default,
+                    help="never send the GPS receiver's position to the page "
+                         "(also switched on by HIDE_POSITION=yes in the environment)")
     parser.add_argument("--per-client", type=int, default=MAX_PER_CLIENT, metavar="N",
                     help=f"most connections from one address (default {MAX_PER_CLIENT}); raise it behind a proxy, "
                          "where every visitor arrives from the proxy's address")
     args = parser.parse_args()
     MAX_PER_CLIENT = max(1, args.per_client)
     STATUS_FILE = args.status_file
+    HIDE_POSITION = args.hide_position
 
     def stop(*_):  # `docker stop` and systemd send SIGTERM; as process 1 in a container it is otherwise ignored
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
-    Handler.status = (clock_status(), time.monotonic())
+    read_clock()
     threading.Thread(target=watch_clock, daemon=True).start()
     server = Server((args.bind, args.port), Handler)
     print(f"Serving on http://{args.bind}:{args.port}  clock: {Handler.status[0]}", flush=True)

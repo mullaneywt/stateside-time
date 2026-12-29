@@ -27,8 +27,9 @@ server, the page takes its time from Cloudflare instead.
 - Tested on a Windows PC only. Not yet run on a real Pi with GPS; the systemd units and
   the Docker files are untested.
 - The server has no login and no encryption. Keep it on your home network.
-- `index.html` still contains a block marked `TESTING ONLY` that simulates a wrong
-  device clock. Delete it before real use.
+- When the Pi gives the time, a "Time source" link shows what chrony and the GPS
+  receiver report, with a plot of the satellites overhead. It shows the receiver's
+  position unless the server is started with `--hide-position` (see `SETUP.md`).
 - On the Pi, set `time-source` to `local` in `index.html` (see `SETUP.md`).
 
 ## Licence

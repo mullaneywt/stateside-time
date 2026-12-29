@@ -1,12 +1,31 @@
-# For the Docker setup only. Runs on the host and hands chrony's status to the
-# container through a file, so the container needs no access to chrony itself.
+# For the Docker setup only. Runs on the host and hands the status of chrony and of the
+# GPS receiver to the container through files, so the container needs no access to either.
+#
+# Every 10 seconds or so it writes, in /run/stateside-time:
+#   tracking   `chronyc -n -c tracking`: is the clock synchronized, and to what
+#   sources    `chronyc -n -c sources`: every time source chrony is watching
+#   gps        the last few reports from gpsd (fix and satellites), if gpsd's `gpspipe`
+#              is installed (package gpsd-clients). This file holds the GPS position.
+# Each file is written under another name and then renamed, so a reader never sees half a file.
 [Unit]
-Description=Write chrony's status for the Stateside Time container
-After=chrony.service chronyd.service
+Description=Write chrony and GPS status for the Stateside Time container
+After=chrony.service chronyd.service gpsd.service
 
 [Service]
-# If chronyc fails, the file is left alone, goes stale, and the page says it can't confirm the clock.
-ExecStart=/bin/sh -c 'while :; do chronyc -n -c tracking > /run/stateside-time/tracking.new && mv /run/stateside-time/tracking.new /run/stateside-time/tracking; sleep 10; done'
+# If a command fails, its file is left alone, goes stale, and the page says it has no
+# fresh data. gpspipe runs until `timeout` stops it after 4 seconds; only the fix (TPV)
+# and satellite (SKY) reports are kept. (The dots in the grep pattern stand for the
+# quotation marks in the report, which would need awkward escaping here.)
+ExecStart=/bin/sh -c 'cd /run/stateside-time || exit 1; \
+  while :; do \
+    chronyc -n -c tracking > tracking.new && mv tracking.new tracking; \
+    chronyc -n -c sources > sources.new && mv sources.new sources; \
+    if command -v gpspipe > /dev/null; then \
+      timeout 4 gpspipe -w 2> /dev/null | grep -E "class.:.(TPV|SKY)" | tail -n 12 > gps.new; \
+      if [ -s gps.new ]; then mv gps.new gps; fi; \
+    else sleep 4; fi; \
+    sleep 6; \
+  done'
 Restart=always
 RestartSec=5
 RuntimeDirectory=stateside-time

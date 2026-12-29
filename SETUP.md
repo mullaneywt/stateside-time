@@ -53,6 +53,22 @@ that folder:
 
 Open `http://<pi address>:8080/` from any device on your network.
 
+## The Time source view
+
+When the Pi is giving the time, the page gains a "Time source" link. It shows what
+chrony reports (what the clock follows, how far off it is, every source it watches) and,
+with a GPS receiver, the fix, the position and a plot of the satellites overhead.
+
+- The GPS part needs gpsd running and its `gpspipe` tool: `sudo apt install gpsd-clients`.
+  Without it the chrony part still works.
+- **To keep the receiver's position off the page**, add ` --hide-position` to the end of
+  the `ExecStart` line in `/etc/systemd/system/stateside-time.service`, then run
+  `sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time`. In Docker,
+  put `HIDE_POSITION=yes` in `.env` and run `sudo docker compose up -d` again. This is
+  set on the Pi only; nothing in the browser can switch it back. The satellites'
+  directions are still shown, and they hint at the broad region the receiver is in.
+- The same figures are at `http://<pi address>:8080/api/status`.
+
 ## Choosing the time source
 
 Near the top of `index.html`:
@@ -101,11 +117,13 @@ the container, because a container shares the Pi's clock but shouldn't be allowe
     git clone https://github.com/mullaneywt/stateside-time.git
     cd stateside-time
 
-**1. Let the container see chrony's status.** A small service on the Pi writes it to
-`/run/stateside-time/tracking` every 10 seconds, and the container reads that file.
+**1. Let the container see the status of chrony and the GPS.** A small service on the Pi
+writes it to files in `/run/stateside-time` every 10 seconds, and the container reads them.
 
+    sudo apt install gpsd-clients           # only with a GPS receiver on this Pi: provides gpspipe
     sudo cp stateside-time-status.service /etc/systemd/system/
     sudo systemctl enable --now stateside-time-status
+    ls -l /run/stateside-time               # tracking and sources, plus gps with a receiver
     cat /run/stateside-time/tracking        # one line of numbers, refreshed every 10 s
 
 Without this the page still shows the right time, but says it can't confirm that the

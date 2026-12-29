@@ -18,7 +18,9 @@ read the page and the time. That is not a vulnerability.
 
 These are:
 
-- making the server read or serve anything other than `index.html` and `/api/time`
+- making the server read or serve anything other than `index.html`, `/api/time` and
+  `/api/status`
+- getting the GPS position out of a server started with `--hide-position`
 - crashing it, hanging it, or tying it up from a single client
 - getting the page to run script or show content that didn't come from `index.html`
 - making the page show a wrong time while saying it is right

@@ -10,11 +10,16 @@ services:
     # Visitors who come through the HTTPS front end all arrive from its address,
     # so one address is allowed half the server's connections here.
     command: ["--per-client", "64"]
+    environment:
+      # "yes" keeps the GPS receiver's position off the page's Time source view.
+      # It is set here on the server, and nothing in the browser can change it.
+      HIDE_POSITION: ${HIDE_POSITION:-no}
     ports:
       - "${HTTP_PORT:-8080}:8080"   # to offer it on one address only: "192.168.1.20:8080:8080"
     volumes:
-      # Where the host writes chrony's status (stateside-time-status.service).
-      # The folder is mounted, not the file, because the file is replaced each time.
+      # Where the host writes the status of chrony and the GPS receiver
+      # (stateside-time-status.service). The folder is mounted, not the files,
+      # because each file is replaced every time it is written.
       - /run/stateside-time:/status:ro
     read_only: true
     user: "10001:10001"
