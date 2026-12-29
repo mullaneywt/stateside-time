@@ -19,12 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+          fetch-depth: 0   # the whole history, for the personal data check
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"   # what Raspberry Pi OS 12 ships
+      - name: Check that no personal or secret data is in the files or the history
+        run: python tools/check-personal-data.py
+      - name: Check how it reads real chrony and gpsd output
+        run: python -m unittest discover tests
       - name: Start the server and ask it the time
         run: |
           python -m py_compile server.py
@@ -36,6 +41,35 @@ jobs:
           curl -fsS -o /dev/null -D headers.txt http://127.0.0.1:8080/
           grep -qi '^content-security-policy:.*sha256-' headers.txt
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/server.py)" = 404
+      - name: Ask it about its sources, with and without the GPS position
+        run: |
+          echo '#,*,PPS,0,4,377,12,0.000000312,0.000000250,0.000000512' > sources
+          echo '{"class":"TPV","mode":3,"lat":12.5,"lon":-45.25,"altMSL":100.0}' > gps
+          echo '{"class":"SKY","hdop":0.9,"satellites":[{"PRN":5,"gnssid":0,"svid":5,"el":62,"az":45,"ss":41,"used":true}]}' >> gps
+          touch tracking
+          sleep 11   # the server rereads the files every 10 seconds
+          curl -fsS http://127.0.0.1:8080/api/status | tee status.json
+          grep -q '"latitude": 12.5' status.json
+          grep -q '"state": "selected"' status.json
+          grep -q '"system": "GPS"' status.json
+          # a website's name pointed at this server must not get the details
+          test "$(curl -s -o refused.txt -w '%{http_code}' -H 'Host: website.example' http://127.0.0.1:8080/api/status)" = 403
+          grep -q ALLOWED_NAMES refused.txt
+          curl -fsS -H 'Host: website.example' http://127.0.0.1:8080/api/time | grep -q '"source": null'
+          curl -fsS -o /dev/null -H 'Host: timepi.local:8080' http://127.0.0.1:8080/api/status
+          mkdir state
+          HIDE_POSITION=yes python server.py --port 8081 --bind 127.0.0.1 --status-file tracking --state-dir state &
+          sleep 2
+          curl -fsS http://127.0.0.1:8081/api/status | tee hidden.json
+          grep -q '"positionHidden": true' hidden.json
+          grep -q '"directions": "approximate"' hidden.json
+          if grep -q '"elevation": 62' hidden.json; then echo 'exact direction leaked'; exit 1; fi
+          if grep -q '12.5' hidden.json; then echo 'position leaked'; exit 1; fi
+          HIDE_POSITION=all python server.py --port 8082 --bind 127.0.0.1 --status-file tracking &
+          sleep 2
+          curl -fsS http://127.0.0.1:8082/api/status | tee removed.json
+          grep -q '"satellites": null, "directions": "removed", "positionHidden": true, "position": null' removed.json
+          if grep -qE '12.5|elevation|azimuth|"signal"' removed.json; then echo 'satellites leaked'; exit 1; fi
 
   container:
     name: Container
@@ -46,7 +80,7 @@ jobs:
       HTTPS_PORT: 8443
       HTTP_REDIRECT_PORT: 8081
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check the compose file
@@ -66,6 +100,25 @@ jobs:
           cat time.json
           grep -q '"synced": true' time.json
           curl -fsS -o /dev/null http://127.0.0.1:9090/
+          curl -fsS http://127.0.0.1:9090/api/status | grep -q '"referenceName": "PPS"'
+      - name: With the position hidden, satellite directions stay the same in a new container
+        run: |
+          {
+            echo '{"class":"TPV","mode":3,"lat":12.5,"lon":-45.25}'
+            echo '{"class":"SKY","satellites":['
+            for n in $(seq 30); do echo "{\"PRN\":$n,\"gnssid\":0,\"svid\":$n,\"el\":37.5,\"az\":97.5},"; done
+            echo '{"PRN":31,"gnssid":0,"svid":31,"el":37.5,"az":97.5}]}'
+          } | tr -d '\n' | sed 's/}{/}\n{/' > gps
+          show_satellites() {
+            sudo touch /run/stateside-time/tracking; sudo cp gps /run/stateside-time/gps
+            HIDE_POSITION=yes docker compose up -d
+            for i in $(seq 20); do curl -fsS http://127.0.0.1:9090/api/status > status.json && break; sleep 1; done
+            python3 -c 'import json; gps = json.load(open("status.json"))["gps"]; assert gps["directions"] == "approximate", gps; print(gps["satellites"])'
+          }
+          show_satellites > first.txt
+          docker compose down      # removes the container but keeps the volume
+          show_satellites > second.txt
+          cat first.txt; cmp first.txt second.txt
       - name: It reports healthy and stops promptly
         run: |
           for i in $(seq 45); do
@@ -81,6 +134,13 @@ jobs:
           for i in $(seq 30); do curl -kfsS --resolve localhost:8443:127.0.0.1 https://localhost:8443/api/time > https.json && break; sleep 1; done
           cat https.json
           grep -q '"received"' https.json
+          # the name in SITE_ADDRESS may see the details without another setting
+          sudo touch /run/stateside-time/tracking   # the server ignores a status older than 45 seconds
+          SITE_ADDRESS=time.example.com docker compose --profile https up -d
+          for i in $(seq 30); do curl -kfsS --resolve time.example.com:8443:127.0.0.1 https://time.example.com:8443/api/status > https-status.json && break; sleep 1; done
+          grep -q '"referenceName"' https-status.json
+          docker compose --profile https up -d   # back to localhost for the next check
+          sleep 3
           # plain HTTP is sent on to the HTTPS port that was chosen
           curl -sI --resolve localhost:8081:127.0.0.1 http://localhost:8081/ | tee redirect.txt
           grep -qi '^location: https://localhost:8443/' redirect.txt
@@ -93,13 +153,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/arm64,linux/arm/v7
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: false
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+      - name: Check each image's contents and run it, as a release does
+        run: tools/check-image.sh "$RUNNER_TEMP/image.tar"

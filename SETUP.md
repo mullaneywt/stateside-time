@@ -53,17 +53,92 @@ that folder:
 
 Open `http://<pi address>:8080/` from any device on your network.
 
+## The Time source view
+
+When the Pi is giving the time, the page gains a "Time source" link. It shows what
+chrony reports (what the clock follows, how far off it is, every source it watches) and,
+with a GPS receiver, the fix, the position and a plot of the satellites overhead.
+
+- The GPS part needs gpsd running and its `gpspipe` tool: `sudo apt install gpsd-clients`.
+  Without it the chrony part still works.
+- "Signal to noise (C/N₀)" compares each satellite's signal with the noise in one hertz of
+  bandwidth, so its unit is dB-Hz, not dB. It is the receiver's own figure. Under open sky most satellites are
+  about 35 to 50. Mostly below 30 means the antenna is indoors or blocked; near a window or
+  outside will help.
+- If chrony lists the receiver's serial time (`NMEA` above) as "may be wrong", it is usually
+  because that source is missing `noselect`. It only numbers the seconds for PPS, so the time
+  is still right as long as PPS is "selected". With `noselect` it shows as "not selectable".
+- **To choose how much it gives away**, see "Hiding where the receiver is" below.
+- The same figures are at `http://<pi address>:8080/api/status`.
+
+## Hiding where the receiver is
+
+Exact satellite directions can be worked back to a location, so hiding the coordinates
+alone isn't enough. `HIDE_POSITION` has three levels:
+
+| Setting | Position | Satellites |
+|---|---|---|
+| `no` (the default) | shown | plot and table, with numbers and exact directions |
+| `yes` | hidden | plot and table, without numbers and with approximate directions |
+| `all` | hidden | nothing: an empty plot with a banner across it, and no table, count, signal or HDOP |
+
+The fix type, the time and the chrony section are shown at every level.
+
+- In Docker, put `HIDE_POSITION=all` (or `yes`) in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --hide-position all` (or `yes`) to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+It is set on the Pi only, and nothing in the browser can change it. The hidden figures never
+leave the Pi, so they aren't in `/api/status` either. A value the server doesn't recognize
+counts as `all`.
+
+**`yes` makes the receiver harder to find, not impossible.** Each direction is shifted by up to
+10° and rounded to 15°, and HDOP is rounded. In our tests one look at the page still gave away
+the region, with a best guess about 245 km off, and a day of recording narrowed it to roughly
+15 km. Use `yes` for casual viewers, and `all` if someone who sees the page must not learn the
+area. With `all`, `cgps` on the Pi itself still shows the satellites and their signal.
+
+The shifts that `yes` uses come from a random secret the server makes for itself, and must not
+change. In Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
+deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the `StateDirectory`
+line in the current `stateside-time.service`. If the server can't keep the secret, it leaves
+the directions out and says so in its log.
+
+## Names the Time source view works under
+
+The Time source view works when you open the page by IP address, by a single word (`timepi`),
+or by a name ending in `.local`, `.lan`, `.home`, `.internal`, `.home.arpa`, `.localdomain` or
+`.localhost`. In Docker, the HTTPS name in `SITE_ADDRESS` works too. Under any other name the
+clock still works, but the view says the name isn't allowed. This stops a website you visit from
+pointing its own name at the Pi and reading its position through your browser.
+
+To allow another name, such as `pi.example.com`:
+
+- In Docker, put `ALLOWED_NAMES=pi.example.com` in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --allow-names pi.example.com` to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+Put commas between several names. Allow only names you control.
+
 ## Choosing the time source
 
-Near the top of `index.html`:
-
-    <meta name="time-source" content="auto">
+`TIME_SOURCE` says where the page takes its time from:
 
 - `auto`: use the server that delivered the page if it offers time, otherwise Cloudflare
 - `local`: only ever use the local server
 - `internet`: always use Cloudflare
 
-On the Pi, set this to `local`. With `auto`, a browser that can't get an answer from the
+On the Pi, set this to `local`:
+
+- In Docker, put `TIME_SOURCE=local` in `.env` and run `sudo docker compose up -d`.
+- Without Docker, add ` --time-source local` to the end of the `ExecStart` line in
+  `/etc/systemd/system/stateside-time.service`, then run `sudo systemctl daemon-reload` and
+  `sudo systemctl restart stateside-time`.
+
+If it isn't set, the `time-source` line near the top of `index.html` decides, and that says
+`auto`. A value the server doesn't recognize counts as `local`. With `auto`, a browser that can't get an answer from the
 Pi asks Cloudflare instead, which tells an outside company the page is in use and can show
 internet time when you meant GPS time. With `local`, the page says it couldn't reach the
 server and keeps the last good reading.
@@ -101,11 +176,13 @@ the container, because a container shares the Pi's clock but shouldn't be allowe
     git clone https://github.com/mullaneywt/stateside-time.git
     cd stateside-time
 
-**1. Let the container see chrony's status.** A small service on the Pi writes it to
-`/run/stateside-time/tracking` every 10 seconds, and the container reads that file.
+**1. Let the container see the status of chrony and the GPS.** A small service on the Pi
+writes it to files in `/run/stateside-time` every 10 seconds, and the container reads them.
 
+    sudo apt install gpsd-clients           # only with a GPS receiver on this Pi: provides gpspipe
     sudo cp stateside-time-status.service /etc/systemd/system/
     sudo systemctl enable --now stateside-time-status
+    ls -l /run/stateside-time               # tracking and sources, plus gps with a receiver
     cat /run/stateside-time/tracking        # one line of numbers, refreshed every 10 s
 
 Without this the page still shows the right time, but says it can't confirm that the
@@ -116,11 +193,30 @@ clock is synchronized. The same happens if the file stops being refreshed for 45
     sudo docker compose up -d --build
     sudo docker compose ps                  # should say "healthy" after half a minute
 
+If Docker warns "Your kernel does not support memory limit capabilities", the container
+still starts and works; only its memory cap is not enforced. Raspberry Pi OS leaves that
+kernel feature off. To turn it on, add ` cgroup_enable=memory cgroup_memory=1` to the end
+of the single line in `/boot/firmware/cmdline.txt` (`/boot/cmdline.txt` on older
+releases), reboot, and the warning goes away.
+
 The page is at `http://<pi address>:8080`. For a different port, put `HTTP_PORT=9000` (or
 any free port) in a file named `.env` beside `compose.yaml`; `.env.example` lists the
-settings. Set `time-source` to `local` in `index.html`
-before building, as described above. After changing `index.html` or `server.py`, run the
-`up -d --build` line again.
+settings. Put `TIME_SOURCE=local` there too, as described above. After changing `index.html`
+or `server.py`, run the `up -d --build` line again.
+
+### Updating
+
+To build the newest version from source, in the `stateside-time` folder:
+
+    git pull
+    sudo docker compose up -d --build
+
+If you once set `time-source` in `index.html` by hand, `git pull` may refuse to replace that
+file. Run `git checkout index.html` first, and put `TIME_SOURCE=local` in `.env` instead.
+
+`sudo docker compose logs stateside-time` shows the version in its first line. If
+`stateside-time-status.service` has changed, copy it to `/etc/systemd/system/` again, then run
+`sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time-status`.
 
 ### HTTPS (optional)
 

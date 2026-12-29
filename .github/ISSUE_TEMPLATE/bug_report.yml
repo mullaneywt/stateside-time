@@ -21,6 +21,12 @@ body:
     validations:
       required: true
   - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From the first line of the container's log, or `python3 server.py --version`.
+      placeholder: 0.1.0
+  - type: input
     id: where
     attributes:
       label: Browser and device
@@ -29,5 +35,5 @@ body:
     id: clock
     attributes:
       label: For time problems, what does the server say?
-      description: The output of http://<address>:8080/api/time, and of `chronyc tracking` on the host if you can.
+      description: The output of http://<address>:8080/api/time, and of `chronyc tracking` on the host if you can. This page is public, so take out addresses and positions first.
       render: text

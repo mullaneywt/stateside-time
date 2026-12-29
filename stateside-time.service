@@ -12,6 +12,10 @@ RestartSec=3
 # Runs as a throwaway user with a read-only view of the system.
 # (DynamicUser also turns on ProtectSystem=strict, PrivateTmp and NoNewPrivileges.)
 DynamicUser=yes
+# A private folder, /var/lib/stateside-time, that lasts across restarts. With --hide-position
+# it holds the secret that makes satellite directions approximate.
+StateDirectory=stateside-time
+StateDirectoryMode=0700
 ProtectHome=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

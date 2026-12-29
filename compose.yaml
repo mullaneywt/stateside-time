@@ -4,18 +4,35 @@
 # line or in a file named .env beside this one (see .env.example).
 services:
   stateside-time:
-    build: .
+    # Built from this folder and never downloaded: nothing is published on Docker Hub.
     image: stateside-time
+    build: .
+    pull_policy: never
     restart: unless-stopped
     # Visitors who come through the HTTPS front end all arrive from its address,
     # so one address is allowed half the server's connections here.
     command: ["--per-client", "64"]
+    environment:
+      # Where the page takes its time from: local (only this server), internet, or auto.
+      # Empty leaves the choice to the time-source line in index.html, which says auto.
+      TIME_SOURCE: ${TIME_SOURCE:-}
+      # "yes" keeps the GPS receiver's position off the page's Time source view, leaves out
+      # satellite numbers and makes their directions approximate. "all" removes everything
+      # about the satellites as well.
+      # It is set here on the server, and nothing in the browser can change it.
+      HIDE_POSITION: ${HIDE_POSITION:-no}
+      # Names under which visitors may see the Time source view, besides IP addresses, single
+      # words and names like timepi.local. The HTTPS front end's name is always among them.
+      ALLOWED_NAMES: ${ALLOWED_NAMES:-} ${SITE_ADDRESS:-}
     ports:
       - "${HTTP_PORT:-8080}:8080"   # to offer it on one address only: "192.168.1.20:8080:8080"
     volumes:
-      # Where the host writes chrony's status (stateside-time-status.service).
-      # The folder is mounted, not the file, because the file is replaced each time.
+      # Where the host writes the status of chrony and the GPS receiver
+      # (stateside-time-status.service). The folder is mounted, not the files,
+      # because each file is replaced every time it is written.
       - /run/stateside-time:/status:ro
+      # With HIDE_POSITION=yes, holds the secret that makes satellite directions approximate; keep this
+      - private_state:/state
     read_only: true
     user: "10001:10001"
     cap_drop:
@@ -52,5 +69,6 @@ services:
     mem_limit: 128m
 
 volumes:
+  private_state:
   caddy_data:
   caddy_config:
