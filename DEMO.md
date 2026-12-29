@@ -6,12 +6,20 @@ https://mullaneywt.github.io/stateside-time/
 
 GitHub Pages only hands out files. `server.py`, chrony and gpsd don't run there, so:
 
-- The clocks are real, but take their time from Cloudflare instead of a GPS receiver, and
-  are less exact. Each visitor's browser contacts Cloudflare, which sees its network address.
+- The clocks are real, but take their time from the "Date" that GitHub Pages puts on its own
+  replies instead of a GPS receiver, and are less exact. The demo contacts nobody but GitHub.
 - There is no Time source link, because there is no receiver to report on.
 
-These are the settings any install can choose, `TIME_SOURCE=internet` and `STATUS_PAGE=no`.
-`tools/build-demo.py` applies them to `index.html`, so the demo is always the same page.
+`tools/build-demo.py` changes those two settings in `index.html`, so the demo is always the
+same page.
+
+## Staying within GitHub's terms
+
+GitHub Pages is meant for showing projects like this one, and may not be used to run an online
+business or take passwords or card numbers. It has a soft limit of 100 GB of traffic a month,
+which is about 100,000 visits. The page asks for the time with at most ten small requests when
+it opens and every 30 minutes, none while it is out of sight, and backs off when there is no answer.
+See [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
 
 ## Turn it on (the owner, once)
 

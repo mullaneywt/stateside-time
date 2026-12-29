@@ -3,10 +3,10 @@
 
     python3 tools/build-demo.py [folder]        (the folder is demo-site unless you name one)
 
-The demo is index.html as server.py would send it with these settings, so it can't fall
-behind the page:
-    TIME_SOURCE=internet   a plain web host has no time to give, so Cloudflare does
-    STATUS_PAGE=no         there is no receiver to report on
+The demo is index.html with two settings changed, so it can't fall behind the page:
+    time-source  "host": the time that the web host puts on its own replies, so that
+                 the demo contacts nobody but the host itself
+    status-page  "no": there is no receiver to report on
 
 GitHub Pages doesn't let us send headers of our own, so the security policy that server.py
 sends as a header is written into the page instead.
@@ -33,16 +33,16 @@ def replace_once(text, old, new):
 
 def demo_page():
     """Returns index.html with the demo's settings and security policy."""
-    server.time_source, server.status_page = "internet", False
+    server.time_source, server.status_page = "host", False
     page, policy = server.page()
     text = page.decode("utf-8")
-    for setting in ('<meta name="time-source" content="internet">', '<meta name="status-page" content="no">'):
+    for setting in ('<meta name="time-source" content="host">', '<meta name="status-page" content="no">'):
         replace_once(text, setting, setting)  # changes nothing: stops the build if server.py didn't set it
 
     # Browsers ignore this rule, and complain about it, when the policy is in the page itself
     policy = replace_once(policy, "; frame-ancestors 'none'", "")
-    # The demo asks its own host for nothing, only Cloudflare
-    policy = replace_once(policy, "connect-src 'self' ", "connect-src ")
+    # The demo asks nobody but its own host
+    policy = replace_once(policy, "connect-src 'self' https://www.cloudflare.com;", "connect-src 'self';")
     policy_in_page = re.search(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">', text)[0]
     return replace_once(text, policy_in_page, f'<meta http-equiv="Content-Security-Policy" content="{policy}">')
 

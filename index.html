@@ -25,7 +25,10 @@
 <!-- Where the page gets the time.
        auto      this page's own server if it offers time (server.py), otherwise Cloudflare
        local     only this page's own server
-       internet  only Cloudflare -->
+       internet  only Cloudflare
+       host      only whoever delivered this page, from the time that web servers put on every
+                 reply. For a plain web host; the public demo uses it (tools/build-demo.py).
+                 server.py has better to offer, so it isn't one of its settings -->
 <meta name="time-source" content="auto">
 <!-- Whether the Time source page is offered when this page's own server gives the time: yes or no.
      server.py writes "no" here when STATUS_PAGE is off or the time source is "internet", and then doesn't give the figures either. -->
@@ -724,25 +727,34 @@ function formatDate(timeZone, atMs, weekdayStyle, monthStyle) {
    the device's own clock is. The same subtraction on the device's clock,
    Date.now() - performance.now(), shows how far the device's clock is off.
 
-   Two kinds of server:
+   Three kinds of server:
      local     this page's own server (server.py), at api/time. It reports when the
                request arrived and when the reply left, to a fraction of a millisecond.
-     internet  Cloudflare's trace page, which includes the time in whole seconds. */
+     internet  Cloudflare's trace page, which includes the time in whole seconds
+     host      a plain web host. The "Date" header on its replies has the time in whole seconds
+
+   The last two belong to other people, so we ask as seldom as keeps the time good: at most
+   ten small requests per check, a check every 30 minutes, none while the page is out of
+   sight, and longer and longer waits when they don't answer (see recheckIfStale). */
 
 const INTERNET_TIME_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
 const LOCAL_TIME_URL = 'api/time';
 
-// 'auto', 'local' or 'internet', from the <meta name="time-source"> tag in the head
+// 'auto', 'local', 'internet' or 'host', from the <meta name="time-source"> tag in the head
 const configuredSource = document.querySelector('meta[name=time-source]').content;
-// Which server is in use: 'local', 'internet', or null until the first check decides.
+// Which server is in use: 'local', 'internet', 'host', or null until the first check decides.
 // A page opened straight from disk has no server of its own.
 let timeSource = configuredSource === 'internet' || (configuredSource === 'auto' && location.protocol === 'file:') ? 'internet'
-  : configuredSource === 'local' ? 'local' : null;
+  : configuredSource === 'local' || configuredSource === 'host' ? configuredSource : null;
+// Whether the time comes, or may yet come, from this page's own server (server.py)
+const mayUseOwnServer = () => timeSource === 'local' || timeSource === null;
 
 let trueTimeMinusTicker = null; // null until the first successful check
 let uncertaintyMs = 0;          // the true time is within this much of what we show
 let lastCheckAt = 0;            // when the last successful check finished (true time)
 let checkInProgress = false;
+let failedChecksInARow = 0;     // since the last good check, or since something changed that may help
+let lastFailureAt = 0;          // when the last failed check ended, by the ticker
 let localServerStatus = null;   // what the local server says about its own clock; null for internet time
 // The device slept or its clock was changed, and no check has succeeded since.
 // The time shown is then a good estimate, not a measurement.
@@ -757,16 +769,17 @@ let deviceTimeMinusTickerAtLastLook = deviceTimeMinusTicker();
 const trueNow = () => trueTimeMinusTicker === null ? Date.now() : performance.now() + trueTimeMinusTicker;
 
 /** Fetches `url`, noting the ticker just before sending and just after the reply arrives.
-    `parseReply` turns the reply's text into an object, or throws if it is not usable. */
-async function timedFetch(url, parseReply) {
+    `parseReply` gets the reply's text and headers, and returns an object, or throws if they
+    are not usable. The method 'HEAD' asks for the headers alone. */
+async function timedFetch(url, parseReply, method = 'GET') {
   const abort = new AbortController();
   const giveUpTimer = setTimeout(() => abort.abort(), 5 * SECOND);
   try {
     const sentAt = performance.now();
-    const response = await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: abort.signal });
+    const response = await fetch(url, { method, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: abort.signal });
     const receivedAt = performance.now();
     if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), { code: response.status });
-    return { sentAt, receivedAt, ...parseReply(await response.text()) };
+    return { sentAt, receivedAt, ...parseReply(await response.text(), response.headers) };
   } finally {
     clearTimeout(giveUpTimer);
   }
@@ -784,6 +797,13 @@ const sampleInternet = () => timedFetch(INTERNET_TIME_URL, text => {
   if (!isPlausibleTime(serverSecondMs)) throw new Error('Time server sent nonsense');
   return { serverSecondMs };
 });
+
+/** One reading from the web host this page came from: { sentAt, receivedAt, serverSecondMs }. */
+const sampleHost = () => timedFetch(location.pathname, (text, headers) => {
+  const serverSecondMs = Date.parse(headers.get('Date'));
+  if (!isPlausibleTime(serverSecondMs)) throw new Error('No usable time in reply');
+  return { serverSecondMs };
+}, 'HEAD');
 
 /** One reading from the local server: { sentAt, receivedAt, status }.
     The reply is not trusted: every field is checked, and the source name is stripped of
@@ -828,12 +848,13 @@ async function measureLocal() {
   return { trueTimeMinusTicker: best.offset, uncertaintyMs: best.error + (best.status.errorMs ?? 0), localServerStatus: best.status };
 }
 
-/** Measures against Cloudflare, which reports whole seconds only.
+/** Measures against a server that reports whole seconds only. `takeSample` is sampleInternet
+    or sampleHost.
     A reply stamped with second S, sent at ticker time a and received at b, proves that
     (true time - ticker) lies between S - b and S + 1 second - a. Each reply narrows that
     range. To narrow it fast, each request is timed to arrive just as the server's second
     is expected to change: whichever side of the change it lands on, half the range goes. */
-async function measureInternet() {
+async function measureWholeSeconds(takeSample) {
   let lowest = -Infinity, highest = Infinity; // the range (true time - ticker) must lie in
   let fastestTrip = Infinity, usableReplies = 0, lastFailure;
   for (let attempt = 0; attempt < 10 && !(highest - lowest < fastestTrip * 1.15); attempt++) { // stop once the range is about as tight as the network allows
@@ -843,7 +864,7 @@ async function measureInternet() {
       await sleep(30 + (SECOND - expectedArrival % SECOND) % SECOND);
     }
     let reply;
-    try { reply = await sampleInternet(); } catch (failure) {
+    try { reply = await takeSample(); } catch (failure) {
       if (attempt > 0 && !usableReplies) throw failure;
       lastFailure = failure;
       continue;
@@ -863,7 +884,8 @@ async function measureInternet() {
 
 /** Measures using the configured source. With 'auto', tries this page's own server first. */
 async function measure() {
-  if (timeSource === 'internet') return measureInternet();
+  if (timeSource === 'internet') return measureWholeSeconds(sampleInternet);
+  if (timeSource === 'host') return measureWholeSeconds(sampleHost);
   try {
     const result = await measureLocal();
     timeSource = 'local'; // from here on, never switch to the internet behind the user's back
@@ -871,7 +893,7 @@ async function measure() {
   } catch (failure) {
     if (timeSource === 'local' || failure.code !== 404) throw failure;
     timeSource = 'internet'; // this page's host is a plain web server with no time to offer
-    return measureInternet();
+    return measureWholeSeconds(sampleInternet);
   }
 }
 
@@ -889,11 +911,14 @@ async function checkClock(quiet) {
     lastCheckAt = trueNow();
     deviceTimeMinusTickerAtLastLook = deviceTimeMinusTicker();
     unverified = false;
+    failedChecksInARow = 0;
     reportVerdict(quiet);
   } catch (failure) {
     console.warn('Time check failed:', failure);
-    showCheckResult('Couldn’t reach the time server.', trueTimeMinusTicker === null ? 'Showing your device’s own time, which may be off. Trying again shortly.'
-      : unverified ? 'Showing an estimate since this device woke or its clock changed. Trying again shortly.'
+    failedChecksInARow++;
+    lastFailureAt = performance.now();
+    showCheckResult('Couldn’t reach the time server.', trueTimeMinusTicker === null ? 'Showing your device’s own time, which may be off. This page will try again by itself.'
+      : unverified ? 'Showing an estimate since this device woke or its clock changed. This page will try again by itself.'
       : 'Still using the last successful check.', true);
     if (!quiet) announce(byId('check-announcer'), 'Couldn’t reach the time server.');
     lastVerdictKind = 'failed';
@@ -970,16 +995,28 @@ function absorbClockJump() {
   const jump = deviceTimeMinusTicker() - deviceTimeMinusTickerAtLastLook;
   if (Math.abs(jump) < SECOND) return false;
   deviceTimeMinusTickerAtLastLook += jump;
+  failedChecksInARow = 0; // a device that has just woken may have its network back
   if (trueTimeMinusTicker !== null) { trueTimeMinusTicker += jump; unverified = true; }
   return true;
 }
 
-/** Rechecks when the last check is old: after 15 minutes (1 minute with a local server,
-    which costs nothing to ask), or at once if there is no good check to go on. */
+// How old a check may get before the page repeats it. A device's ticker typically drifts by
+// less than 50 millionths, which is 90 ms in 30 minutes: under what we call right (CLOSE_ENOUGH_MS).
+const RECHECK_OWN_SERVER_AFTER = 1 * MINUTE; // costs nobody else anything
+const RECHECK_OTHERS_AFTER = 30 * MINUTE;
+
+/** Rechecks when the last check is old, or at once if there is no good check to go on. Never
+    while the page is out of sight. When someone else's server doesn't answer, the wait before
+    each new try doubles, from 30 seconds up to 30 minutes, so that pages left open don't
+    keep knocking on a server in trouble. */
 function recheckIfStale() {
   if (document.hidden || checkInProgress) return;
   const jumped = absorbClockJump();
-  const maxAge = (timeSource === 'local' ? 1 : 15) * MINUTE;
+  if (failedChecksInARow && !mayUseOwnServer()) {
+    const wait = Math.min(30 * SECOND * 2 ** (failedChecksInARow - 1), RECHECK_OTHERS_AFTER);
+    if (performance.now() - lastFailureAt < wait) return;
+  }
+  const maxAge = timeSource === 'local' ? RECHECK_OWN_SERVER_AFTER : RECHECK_OTHERS_AFTER;
   if (jumped || trueTimeMinusTicker === null || unverified || trueNow() - lastCheckAt > maxAge) checkClock(true);
 }
 
@@ -2141,7 +2178,7 @@ function showCurrentPage() {
   if (requested === 'world' || requested === 'stateside') currentPage = clockPage = requested;
   // Until the first check has found out where the time comes from (timeSource is null),
   // the time source page is given the benefit of the doubt.
-  else if (requested === 'source' && isSourcePageAllowed && timeSource !== 'internet') currentPage = 'source';
+  else if (requested === 'source' && isSourcePageAllowed && mayUseOwnServer()) currentPage = 'source';
   else currentPage = clockPage;
   try { localStorage.setItem('page', clockPage); } catch {}
   if (requested !== currentPage) history.replaceState(null, '', '#' + currentPage); // put the page in the address without adding a Back step
@@ -2471,7 +2508,7 @@ async function refreshSourceDetails() {
     time (unless that page is switched off), and leaves that page if it turns out there is no such server. */
 function updateSourceLink() {
   byId('source-link').hidden = !isSourcePageAllowed || timeSource !== 'local';
-  if (currentPage === 'source' && timeSource === 'internet') showCurrentPage();
+  if (currentPage === 'source' && !mayUseOwnServer()) showCurrentPage();
 }
 
 
@@ -2532,7 +2569,7 @@ function render() {
 /** Runs render() just after each second begins, for as long as the page is open. */
 function tick() {
   try {
-    if (absorbClockJump()) checkClock(true);
+    if (absorbClockJump()) recheckIfStale();
     render();
   } catch (error) {
     console.error(error); // one bad frame must not stop the clock
@@ -2596,7 +2633,10 @@ document.addEventListener('visibilitychange', () => {
   refreshSourceDetails();
   try { render(); } catch (error) { console.error(error); }
 });
-addEventListener('online', () => checkClock(true));
+addEventListener('online', () => {
+  failedChecksInARow = 0; // try at once if the last check failed
+  recheckIfStale();
+});
 
 // Start: build the lists, show the page the address names, start the clock, and check the time.
 rebuildWorldLists();

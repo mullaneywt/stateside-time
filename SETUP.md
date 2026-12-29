@@ -167,7 +167,8 @@ keeps the last good reading. `local` makes sure Cloudflare is never asked at all
 
 When the page does ask Cloudflare, Cloudflare sees the visitor's public address, as any website
 would, and the address the page was opened under (such as `http://timepi.local:8080`), which
-the browser adds to the request. Nothing else is sent: no cookies, and nothing about the clock
+the browser adds to the request. It is asked with at most ten small requests when the page opens
+and every 30 minutes, and not while the page is out of sight. Nothing else is sent: no cookies, and nothing about the clock
 or the GPS receiver.
 
 Check what the server reports at `http://<pi address>:8080/api/time`.
