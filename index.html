@@ -175,7 +175,7 @@ abbr { text-decoration: none; }
 .zone-list .home h3::after { content: " (you)"; font-weight: 400; }
 
 /* ---------- World page: globe, search box, the user's own places ---------- */
-.world-layout { grid-template-columns: 310px minmax(0, 1fr); align-items: start; }
+.world-layout { grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
 .globe-panel { order: 2; container-type: inline-size; }
 .globe-panel canvas { display: block; width: 100%; height: min(640px, 100cqw); cursor: grab; touch-action: pan-y; border-radius: 6px; }
 .globe-panel canvas.dragging { cursor: grabbing; }
@@ -200,8 +200,8 @@ abbr { text-decoration: none; }
 
 /* The user's own list, kept short: each place takes two lines. A day/night dot, then the
    name with the time to its right and the details beneath, then the remove button. */
-.zone-list.my-places li { grid-template-columns: 18px minmax(0, 1fr) 36px; column-gap: 8px; padding: 3px 0; }
-.my-places .place-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; }
+.zone-list.my-places li { grid-template-columns: 18px minmax(0, 1fr) 36px; column-gap: 12px; padding: 8px 0; }
+.my-places .place-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 10px; }
 .my-places .place-text time { font-size: 1.2rem; }
 .my-places .place-text .details { grid-column: 1 / -1; }
 .my-places .sky-dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--muted-text); }
