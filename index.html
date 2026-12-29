@@ -794,6 +794,9 @@ async function checkClock(quiet) {
   }
 }
 
+// A device clock less than this far off, in milliseconds, is reported as right.
+const CLOSE_ENOUGH_MS = 100;
+
 // The kind of the last verdict ("right", "fast seconds", "unsynced"…). A recheck speaks
 // to screen readers only when the kind changes, not for every small drift.
 let lastVerdictKind = '';
@@ -809,7 +812,7 @@ function reportVerdict(quiet) {
     const deviceError = deviceTimeMinusTicker() - trueTimeMinusTicker; // positive: the device is ahead
     const size = Math.abs(deviceError), direction = deviceError > 0 ? 'fast' : 'slow';
     const wholeNumber = value => Math.round(value).toLocaleString('en-US');
-    if (size <= Math.max(uncertaintyMs, 50)) { // closer than we can measure, or than anyone would notice
+    if (size < CLOSE_ENOUGH_MS || size <= uncertaintyMs) { // closer than anyone would notice, or than we can measure
       kind = 'right';
       verdict = uncertaintyMs < 250 ? 'Your device clock is right.' : 'Your device clock is right, as far as this check can tell.';
     } else if (size < MINUTE) {
