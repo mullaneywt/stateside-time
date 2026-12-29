@@ -61,6 +61,13 @@ with a GPS receiver, the fix, the position and a plot of the satellites overhead
 
 - The GPS part needs gpsd running and its `gpspipe` tool: `sudo apt install gpsd-clients`.
   Without it the chrony part still works.
+- "Signal to noise (C/N₀)" compares each satellite's signal with the noise in one hertz of
+  bandwidth, so its unit is dB-Hz, not dB. It is the receiver's own figure. Under open sky most satellites are
+  about 35 to 50. Mostly below 30 means the antenna is indoors or blocked; near a window or
+  outside will help.
+- If chrony lists the receiver's serial time (`NMEA` above) as "may be wrong", it is usually
+  because that source is missing `noselect`. It only numbers the seconds for PPS, so the time
+  is still right as long as PPS is "selected". With `noselect` it shows as "not selectable".
 - **To keep the receiver's position off the page**, add ` --hide-position` to the end of
   the `ExecStart` line in `/etc/systemd/system/stateside-time.service`, then run
   `sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time`. In Docker,

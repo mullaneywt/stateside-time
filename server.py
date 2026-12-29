@@ -232,7 +232,8 @@ def tracking_details(line, now):
 # columns are single characters, spelled out here in words for the page.
 SOURCE_KINDS = {"^": "server", "=": "peer", "#": "reference clock"}
 SOURCE_STATES = {"*": "selected", "+": "combined", "-": "not combined",
-                 "x": "may be wrong", "~": "too variable", "?": "unusable"}
+                 "x": "may be wrong", "~": "too variable",
+                 "?": "not selectable"}  # unreachable, still starting, or marked "noselect" in chrony.conf
 MAX_SOURCES = 32
 
 
@@ -288,6 +289,44 @@ def gps_reports():
     return output.decode("utf-8", "replace").strip() or None
 
 
+def latitude_longitude_from_ecef(x, y, z):
+    """Converts a position given as metres from the centre of the Earth ("ECEF": x towards
+    0° N 0° E, y towards 90° E, z towards the north pole) to latitude and longitude in
+    degrees. Uses Bowring's formula, which is good to well under a millimetre on the ground.
+    """
+    equator_radius, flattening = 6378137.0, 1 / 298.257223563  # the WGS 84 Earth, which GPS uses
+    polar_radius = equator_radius * (1 - flattening)
+    eccentricity_squared = flattening * (2 - flattening)
+    second_eccentricity_squared = eccentricity_squared / (1 - eccentricity_squared)
+    distance_from_axis = math.hypot(x, y)
+    angle = math.atan2(z * equator_radius, distance_from_axis * polar_radius)
+    latitude = math.atan2(z + second_eccentricity_squared * polar_radius * math.sin(angle) ** 3,
+                          distance_from_axis - eccentricity_squared * equator_radius * math.cos(angle) ** 3)
+    return math.degrees(latitude), math.degrees(math.atan2(y, x))
+
+
+def fix_position(fix):
+    """Returns (position, horizontal error in metres) from a "TPV" report. Either can be None."""
+    latitude = clean_number(fix.get("lat"), -90, 90)
+    longitude = clean_number(fix.get("lon"), -180, 180)
+    if latitude is not None and longitude is not None and (latitude, longitude) != (0, 0):
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+            "altitudeMeters": clean_number(fix.get("altMSL", fix.get("alt")), -1000, 100000),  # above sea level
+        }, clean_number(fix.get("eph"), 0, 1e7)
+    # gpsd 3.22 with a u-blox 7 was seen to report a 3D fix at exactly 0, 0 with an impossible
+    # error (eph -0.001), while still giving an error for the ECEF position. So 0, 0 is never
+    # believed, and the ECEF position is used if it is somewhere near the Earth's surface.
+    x, y, z, error = (clean_number(fix.get(name)) for name in ("ecefx", "ecefy", "ecefz", "ecefpAcc"))
+    if None in (x, y, z) or not 6.3e6 < math.hypot(x, y, z) < 6.5e6:
+        return None, None
+    latitude, longitude = latitude_longitude_from_ecef(x, y, z)
+    # No height: the one gpsd gives belongs to 0, 0 as well
+    return ({"latitude": round(latitude, 7), "longitude": round(longitude, 7), "altitudeMeters": None},
+            clean_number(error, 0, 1e7))
+
+
 def gps_details(text):
     """Reads gpsd's reports: the latest fix (a "TPV" report) and the latest list of
     satellites (a "SKY" report). Returns None if there is neither."""
@@ -321,36 +360,32 @@ def gps_details(text):
         if system is None and number is not None:
             # No system given: the old numbering puts GPS at 1-32, SBAS at 33-64, GLONASS at 65-96
             system = "GPS" if number <= 32 else "SBAS" if number <= 64 else "GLONASS" if number <= 96 else "Other"
+        elevation = clean_number(satellite.get("el"), -90, 90)
         satellites.append({
             "system": system or "Other",
             "number": clean_number(satellite.get("svid"), 0, 1000) or number,  # its number within its own system
-            "elevation": clean_number(satellite.get("el"), -90, 90),   # degrees above the horizon
-            "azimuth": clean_number(satellite.get("az"), 0, 360),      # degrees clockwise from north
-            "signal": clean_number(satellite.get("ss"), 0, 100),       # strength in dB-Hz; above 30 is good
+            "elevation": elevation,                                    # degrees above the horizon
+            # degrees clockwise from north. For a satellite whose direction isn't known yet,
+            # gpsd leaves out the elevation but still gives an azimuth of 0, which means nothing.
+            "azimuth": clean_number(satellite.get("az"), 0, 360) if elevation is not None else None,
+            "signal": clean_number(satellite.get("ss"), 0, 100),       # signal to noise (C/N0) in dB-Hz
             "used": satellite.get("used") is True,                     # whether the fix uses it
         })
 
-    details = {
+    has_fix = fix.get("mode") in (2, 3)
+    position, horizontal_error = fix_position(fix) if has_fix else (None, None)
+    return {
         "fix": FIX_KINDS.get(fix.get("mode")),
         "time": clean_text(fix.get("time", ""), 30) or None,
         "timeErrorSeconds": clean_number(fix.get("ept"), 0, 1e6),
-        "horizontalErrorMeters": clean_number(fix.get("eph"), 0, 1e7),
+        "horizontalErrorMeters": horizontal_error,
         # "dilution of precision": how well spread the satellites are. Lower is better; under 2 is good.
         "horizontalDilution": clean_number(precision.get("hdop"), 0, 100),
         "positionDilution": clean_number(precision.get("pdop"), 0, 100),
         "satellites": satellites,
         "positionHidden": HIDE_POSITION,
-        "position": None,
+        "position": None if HIDE_POSITION else position,
     }
-    latitude = clean_number(fix.get("lat"), -90, 90)
-    longitude = clean_number(fix.get("lon"), -180, 180)
-    if not HIDE_POSITION and details["fix"] in ("2D", "3D") and latitude is not None and longitude is not None:
-        details["position"] = {
-            "latitude": latitude,
-            "longitude": longitude,
-            "altitudeMeters": clean_number(fix.get("altMSL", fix.get("alt")), -1000, 100000),  # above sea level
-        }
-    return details
 
 
 def source_details(tracking_line):
