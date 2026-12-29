@@ -59,23 +59,24 @@ try {
    (data-theme="dark" on <html>) or when the device prefers dark and the user
    has not picked Light. The two dark rules must stay identical.
 
-   The light background is a mid gray-blue on purpose: near-white was painfully bright.
+   The light background is a warm cream on purpose: near-white was painfully
+   bright, and a darker gray-blue looked dull.
    When changing it, keep text and muted text at a contrast of 4.5 or more against both
    the background and the home highlight. */
 :root {
   color-scheme: light dark;
-  --page-background: #cbd2dd;
+  --page-background: #efe3c8;
   --text: #141c38;
-  --muted-text: #424b67;
-  --divider: #a9b3c5;
-  --accent: #b3240f;          /* the red of the current page marker and "now" line */
-  --home-highlight: #bac5d6;  /* behind the row for the user's own zone */
+  --muted-text: #574d42;
+  --divider: #cbb991;
+  --accent: #b8260f;          /* the red of the current page marker and "now" line */
+  --home-highlight: #e2d2ae;  /* behind the row for the user's own zone */
   --focus-ring: #1a45b8;
   /* One color per U.S. time zone, used on the map and its list: Pacific blue, Mountain red,
      Central yellow, Eastern green. Arizona sits inside Mountain, so it is much lighter as well
      as more orange, which keeps the two apart for color-blind readers. */
-  --pacific: #7ca6c3; --mountain: #cf8073; --arizona: #e6b47c; --central: #d9c578; --eastern: #86b48c;
-  --alaska: #939ec5; --aleutian: #af9cc0; --hawaii: #73b2ac; --samoa: #bf9dac; --chamorro: #aab47c; --atlantic: #c5a48a;
+  --pacific: #78aedb; --mountain: #e08474; --arizona: #f5c188; --central: #ecd272; --eastern: #85c48d;
+  --alaska: #9aa9e0; --aleutian: #bda3d6; --hawaii: #6fc3bb; --samoa: #d3a3b9; --chamorro: #b5c573; --atlantic: #d9ac88;
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] {
