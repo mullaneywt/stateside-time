@@ -20,7 +20,9 @@ These are:
 
 - making the server read or serve anything other than `index.html`, `/api/time` and
   `/api/status`
-- getting the GPS position out of a server started with `--hide-position`
+- getting the GPS position, or the satellites' numbers or exact directions, out of a server started with
+  `--hide-position`. (That its approximate directions still give away the area is known;
+  `SETUP.md` says how much.)
 - crashing it, hanging it, or tying it up from a single client
 - getting the page to run script or show content that didn't come from `index.html`
 - making the page show a wrong time while saying it is right

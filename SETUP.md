@@ -72,8 +72,19 @@ with a GPS receiver, the fix, the position and a plot of the satellites overhead
   the `ExecStart` line in `/etc/systemd/system/stateside-time.service`, then run
   `sudo systemctl daemon-reload` and `sudo systemctl restart stateside-time`. In Docker,
   put `HIDE_POSITION=yes` in `.env` and run `sudo docker compose up -d` again. This is
-  set on the Pi only; nothing in the browser can switch it back. The satellites'
-  directions are still shown, and they hint at the broad region the receiver is in.
+  set on the Pi only; nothing in the browser can switch it back.
+- **Hiding the position makes it harder to find, not impossible.** Exact satellite directions
+  can be worked back to a location, so with the position hidden the server shifts each one by
+  up to 10° and rounds it to 15°, in the plot, the table and `/api/status` alike. It also
+  leaves out the satellites' numbers and rounds the satellite spread (HDOP). Someone who
+  records the page for a day may still recognize the satellites by how they move and by when
+  they appear, and in a simulation that then placed the receiver to within roughly 15 km. So hide the position from
+  casual viewers this way, but don't show the page to anyone who must not learn the area.
+- The shifts come from a random secret the server makes for itself, and must not change. In
+  Docker it is in the `private_state` volume, so avoid `docker compose down -v`, which
+  deletes it. Without Docker it is in `/var/lib/stateside-time`, which needs the
+  `StateDirectory` line in the current `stateside-time.service`. If the server can't keep
+  the secret, it leaves the directions out and says so in its log.
 - The same figures are at `http://<pi address>:8080/api/status`.
 
 ## Choosing the time source
