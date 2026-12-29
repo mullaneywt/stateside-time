@@ -133,6 +133,10 @@ button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .check-status p { margin: 0; }
 .check-status .check-detail { color: var(--muted-text); }
 #check-again { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; }
+/* Opens and closes the details on a phone; wider screens always show them. The padding makes it
+   an easy target, and the margins stop that from adding height. */
+#check-details-toggle { display: none; flex: none; border: 0; padding: 12px 0; margin-block: -12px; color: var(--muted-text); text-decoration: underline; text-underline-offset: 3px; }
+#check-details-toggle:hover { background: none; color: var(--text); }
 #check-again.checking svg { animation: spin-icon 1s linear infinite; }
 @keyframes spin-icon { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #check-again.checking svg { animation: none; } }
@@ -317,7 +321,13 @@ tbody th { font-weight: 700; }
   .large-clock { font-size: clamp(1.5rem, 8vw, 3rem); margin-block: 4px 6px; }
   .large-clock small { font-size: .5em; }
   .large-date { font-size: .875rem; text-wrap: balance; }
-  .check-status { flex-wrap: nowrap; gap: 12px; margin-top: 16px; font-size: .9375rem; } /* the button beside the text, not on a row of its own */
+  /* The clock check is one short line, with the rest behind a "Details" button. When something
+     is wrong (needs-attention, set by showCheckResult) everything shows and that button goes. */
+  .check-status { flex-wrap: nowrap; gap: 8px 12px; margin-top: 14px; font-size: .875rem; }
+  .check-status:not(.is-open, .needs-attention) :is(.check-detail, #check-again) { display: none; }
+  .check-status:not(.needs-attention) #check-details-toggle { display: block; }
+  .check-status.is-open:not(.needs-attention) { flex-wrap: wrap; }
+  .check-status.is-open:not(.needs-attention) p { flex-basis: 100%; }
 }
 @media (max-width: 760px) {
   .daylight-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0 0; row-gap: 10px; }
@@ -392,10 +402,11 @@ tbody th { font-weight: 700; }
         <p class="large-date" id="utc-date"></p>
       </div>
     </div>
-    <div class="check-status">
+    <div class="check-status" id="check-status">
       <!-- check-verdict is what people see. check-announcer holds the same words for screen
            readers, and is only filled when the verdict is worth speaking (see reportVerdict). -->
       <p><span id="check-verdict">Checking your clock…</span><span class="visually-hidden" role="status" id="check-announcer"></span> <span class="check-detail" id="check-detail">Showing your device’s time for now.</span></p>
+      <button id="check-details-toggle" type="button" aria-expanded="false" aria-controls="check-detail">Details</button> <!-- phones only -->
       <button id="check-again" type="button" aria-label="Check again" title="Check again"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.6 13.8A7.8 7.8 0 1 1 17.6 6.6"/><path d="M18 2.6v4.2h-4.2"/></svg></button>
     </div>
   </section>
@@ -844,10 +855,9 @@ async function checkClock(quiet) {
     reportVerdict(quiet);
   } catch (failure) {
     console.warn('Time check failed:', failure);
-    setText(byId('check-verdict'), 'Couldn’t reach the time server.');
-    setText(byId('check-detail'), trueTimeMinusTicker === null ? 'Showing your device’s own time, which may be off. Trying again shortly.'
+    showCheckResult('Couldn’t reach the time server.', trueTimeMinusTicker === null ? 'Showing your device’s own time, which may be off. Trying again shortly.'
       : unverified ? 'Showing an estimate since this device woke or its clock changed. Trying again shortly.'
-      : 'Still using the last successful check.');
+      : 'Still using the last successful check.', true);
     if (!quiet) announce(byId('check-announcer'), 'Couldn’t reach the time server.');
     lastVerdictKind = 'failed';
   } finally {
@@ -865,7 +875,15 @@ const CLOSE_ENOUGH_MS = 100;
 // to screen readers only when the kind changes, not for every small drift.
 let lastVerdictKind = '';
 
-/** Writes the line under the clocks: how the device's clock compares, and how sure we are. */
+/** Writes the line under the clocks. A phone shows only the verdict, unless `needsAttention`
+    says that the time on screen, or the device's clock, may be badly wrong. */
+function showCheckResult(verdict, detail, needsAttention) {
+  setText(byId('check-verdict'), verdict);
+  setText(byId('check-detail'), detail);
+  byId('check-status').classList.toggle('needs-attention', needsAttention);
+}
+
+/** Works out what to say about how the device's clock compares, and how sure we are. */
 function reportVerdict(quiet) {
   let verdict, detail, kind;
   if (localServerStatus?.synced === false) {
@@ -898,8 +916,10 @@ function reportVerdict(quiet) {
       // "Accurate" only when the server gave its own error estimate; otherwise we only know how well we read it
       : `Time from the local server${localServerStatus.source ? `, synced to ${localServerStatus.source}` : ''}. ${localServerStatus.errorMs === null ? 'Read' : 'Accurate'} to within about ${within}.`;
   }
-  setText(byId('check-verdict'), verdict);
-  setText(byId('check-detail'), detail);
+  // Also when the server can't confirm its own clock, or this check was too rough to say much
+  const needsAttention = ['unsynced', 'fast minutes', 'slow minutes', 'far'].includes(kind)
+    || (localServerStatus !== null && !localServerStatus.synced) || uncertaintyMs >= 250;
+  showCheckResult(verdict, detail, needsAttention);
   if (!quiet || kind !== lastVerdictKind) announce(byId('check-announcer'), verdict);
   lastVerdictKind = kind;
 }
@@ -2513,6 +2533,11 @@ document.querySelectorAll('input[name=theme]').forEach(input => {
 });
 
 byId('check-again').addEventListener('click', () => checkClock());
+byId('check-details-toggle').addEventListener('click', ({ currentTarget: toggle }) => {
+  const isOpen = byId('check-status').classList.toggle('is-open');
+  toggle.setAttribute('aria-expanded', isOpen);
+  toggle.textContent = isOpen ? 'Hide details' : 'Details';
+});
 
 // When to recheck the time without being asked: on a timer (recheckIfStale decides whether
 // a check is due), when the page comes back into view, and when the network returns.
