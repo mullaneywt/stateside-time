@@ -1,8 +1,8 @@
 name: Public demo
 
 # Publishes the demo on GitHub Pages: tools/build-demo.py makes it, and DEMO.md explains it.
-# It does nothing until the owner turns Pages on in the repository's settings. From then on,
-# every change to main updates the demo. It can also be started by hand, from main only.
+# Every change to main updates the demo, for as long as the owner has Pages turned on in the
+# repository's settings; it does nothing while Pages is off. It can also be started by hand, from main only.
 on:
   push:
     branches: [main]
