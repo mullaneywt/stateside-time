@@ -2,7 +2,7 @@
 """Serves the Stateside Time page and this machine's clock. Standard library only.
 
     python3 server.py [--port 8080] [--bind 0.0.0.0] [--status-file PATH]
-                      [--time-source auto|local|internet]
+                      [--time-source auto|local|internet] [--status-page yes|no]
                       [--hide-position [yes|all]] [--state-dir FOLDER]
                       [--allow-names NAME[,NAME...]]
                       [--version]
@@ -20,7 +20,8 @@ What it serves, and nothing else:
     /  and  /index.html    the page (index.html beside this file)
     /api/time              this machine's clock and whether it is synchronized, as JSON
     /api/status            what chrony and the GPS receiver report, as JSON, for the
-                           page's "Time source" view
+                           page's "Time source" view. Not served with --status-page no
+                           or --time-source internet
 
 How this file is laid out:
     1. Settings
@@ -99,6 +100,10 @@ OLD_OFFSET_SEED_FILE = "direction-secret"  # the file's first name: still found,
 TIME_SOURCES = ("auto", "local", "internet")
 time_source = None
 
+# Whether the page's "Time source" view and /api/status are offered, set by --status-page or
+# STATUS_PAGE. Never with the time source "internet". When not, chrony's sources and the GPS receiver aren't even read.
+status_page = True
+
 # Names ending in these exist only on a home or office network: nobody can register one on
 # the internet. See is_familiar_name for why that matters.
 LOCAL_NAME_ENDINGS = ("localhost", "local", "lan", "home", "internal", "home.arpa", "localdomain")
@@ -109,6 +114,9 @@ allowed_names = frozenset()  # further names, set by --allow-names or ALLOWED_NA
 
 # The line in index.html that says where the page takes its time from. SETUP.md explains the choices.
 TIME_SOURCE_LINE = re.compile(rb'<meta name="time-source" content="[^"]*">')
+
+# The line in index.html that says whether it offers the "Time source" view
+STATUS_PAGE_LINE = re.compile(rb'<meta name="status-page" content="[^"]*">')
 
 # The page is read once and kept until the file changes: (file stamp, contents, security policy)
 _page = (None, b"", "")
@@ -131,6 +139,8 @@ def page():
             data, lines_changed = TIME_SOURCE_LINE.subn(chosen_line, data, count=1)
             if not lines_changed:
                 print("index.html has no time-source line, so TIME_SOURCE has no effect", file=sys.stderr, flush=True)
+        if not status_page:  # only hides the link: what counts is that /api/status is gone
+            data = STATUS_PAGE_LINE.sub(b'<meta name="status-page" content="no">', data, count=1)
         scripts = " ".join(
             "'sha256-" + base64.b64encode(hashlib.sha256(code).digest()).decode() + "'"
             for code in re.findall(rb"<script>(.*?)</script>", data, re.S))
@@ -465,6 +475,17 @@ def chosen_time_source(setting):
     return setting
 
 
+def chosen_status_page(setting):
+    """Returns whether a STATUS_PAGE value asks for the "Time source" view. Empty means yes. A
+    value that isn't understood means no, so that a typing mistake can't reveal anything."""
+    setting = setting.strip().lower()
+    if setting in ("", "yes", "1", "true", "on"):
+        return True
+    if setting not in ("no", "0", "false", "off"):
+        print("STATUS_PAGE should be yes or no. Treating it as no.", file=sys.stderr, flush=True)
+    return False
+
+
 def gps_details(text):
     """Reads gpsd's reports: the latest fix (a "TPV" report) and the latest list of
     satellites (a "SKY" report). Returns None if there is neither."""
@@ -728,7 +749,7 @@ class Handler(BaseHTTPRequestHandler):
                 body["source"] = None  # it can be the address of a time server on this network
             body["sent"] = time.time_ns() / 1e6  # last thing before replying
             self.reply(200, "application/json", json.dumps(body).encode())
-        elif path == "/api/status":
+        elif path == "/api/status" and status_page:
             if not is_familiar_name(self.host_headers()):
                 return self.reply(403, "text/plain", UNFAMILIAR_NAME)
             status, status_read_at = Handler.status
@@ -846,6 +867,8 @@ def read_clock():
         print(f"Clock status check failed: {err!r}", file=sys.stderr, flush=True)
         status = dict(UNKNOWN)
     Handler.status = (status, time.monotonic())  # stored first: listening to the GPS below takes seconds
+    if not status_page:
+        return  # nobody can ask for the details
     try:
         details = source_details(tracking_line)
     except Exception as err:
@@ -863,7 +886,7 @@ def watch_clock():
 
 
 def main():
-    global STATUS_FILE, MAX_PER_CLIENT, time_source, privacy_level, OFFSET_SEED, allowed_names
+    global STATUS_FILE, MAX_PER_CLIENT, time_source, status_page, privacy_level, OFFSET_SEED, allowed_names
     parser = argparse.ArgumentParser(description="Serve Stateside Time from this machine's clock.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0", help="IPv4 address to listen on (default: all)")
@@ -878,6 +901,11 @@ def main():
                     help="where the page takes its time from. local: only this server. internet: only Cloudflare. "
                          "auto: this server, or Cloudflare if the page came from somewhere with no time to "
                          "offer. Without this, the page's own setting applies. TIME_SOURCE in the environment "
+                         "does the same")
+    parser.add_argument("--status-page", type=chosen_status_page, metavar="yes|no",
+                    default=chosen_status_page(os.environ.get("STATUS_PAGE", "")),
+                    help="no: don't offer the page's Time source view, and don't answer /api/status, which is always "
+                         "so with internet time. The clock still works, and still names what it is synced to. STATUS_PAGE in the environment "
                          "does the same")
     parser.add_argument("--hide-position", nargs="?", choices=(HIDE_NOTHING, BLUR_SATELLITES, HIDE_SATELLITES),
                     const=BLUR_SATELLITES, default=chosen_privacy_level(os.environ.get("HIDE_POSITION", "")),
@@ -900,6 +928,8 @@ def main():
     MAX_PER_CLIENT = max(1, args.per_client)
     STATUS_FILE = args.status_file
     time_source = args.time_source
+    # The view explains where the time shown comes from, which with internet time isn't this machine
+    status_page = args.status_page and time_source != "internet"
     allowed_names = args.allow_names
     privacy_level = args.hide_position
     if privacy_level == BLUR_SATELLITES:

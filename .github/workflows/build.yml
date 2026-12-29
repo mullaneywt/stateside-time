@@ -30,6 +30,8 @@ jobs:
         run: python tools/check-personal-data.py
       - name: Check how it reads real chrony and gpsd output
         run: python -m unittest discover tests
+      - name: Build the public demo, without publishing it
+        run: python tools/build-demo.py
       - name: Start the server and ask it the time
         run: |
           python -m py_compile server.py
@@ -70,6 +72,14 @@ jobs:
           curl -fsS http://127.0.0.1:8082/api/status | tee removed.json
           grep -q '"satellites": null, "directions": "removed", "positionHidden": true, "position": null' removed.json
           if grep -qE '12.5|elevation|azimuth|"signal"' removed.json; then echo 'satellites leaked'; exit 1; fi
+          # the Time source view switched off, by its own setting and by internet time
+          STATUS_PAGE=no python server.py --port 8083 --bind 127.0.0.1 --status-file tracking &
+          TIME_SOURCE=internet python server.py --port 8084 --bind 127.0.0.1 --status-file tracking &
+          sleep 2
+          for port in 8083 8084; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/api/status)" = 404
+            curl -fsS http://127.0.0.1:$port/ | grep -q '<meta name="status-page" content="no">'
+          done
 
   container:
     name: Container

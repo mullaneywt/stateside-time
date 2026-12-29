@@ -18,6 +18,8 @@ Each browser remembers its own list of cities. To go back to the starting list, 
 - `tools/check-personal-data.py` checks the files and the history for personal data, passwords and keys.
 - `tools/make-earth-picture.py` makes the globe's picture of the Earth. Only needed to change that picture.
 - `tools/check-image.sh` checks what is in a container image, and that it runs, before a release.
+- `tools/build-demo.py` makes the public demo: this page with its web host's time and no Time source view.
+  `DEMO.md` says how it is published on GitHub Pages.
 - `RELEASING.md` is how a version would get to Docker Hub. That is on hold.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
 - `tests/` checks how the server reads chrony's and gpsd's output. Run `python -m unittest discover tests`.
@@ -39,7 +41,8 @@ server, the page takes its time from Cloudflare instead.
   receiver report, with a plot of the satellites overhead. It shows the receiver's
   position unless the server is started with `--hide-position`, which also leaves
   out satellite numbers and makes their directions approximate. That still gives away the area;
-  `--hide-position all` removes the satellites too (see `SETUP.md`).
+  `--hide-position all` removes the satellites too, and `--status-page no` turns the whole
+  view off (see `SETUP.md`).
 - On a Pi, set `TIME_SOURCE=local` (see `SETUP.md`), so the page never falls back to internet time.
 - Nothing is published on Docker Hub. Docker builds the image from this folder.
 

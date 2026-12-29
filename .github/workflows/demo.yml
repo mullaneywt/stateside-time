@@ -1,0 +1,51 @@
+name: Public demo
+
+# Publishes the demo on GitHub Pages: tools/build-demo.py makes it, and DEMO.md explains it.
+# It does nothing until the owner turns Pages on in the repository's settings. From then on,
+# every change to main updates the demo. It can also be started by hand, from main only.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and never stop one halfway through publishing
+concurrency:
+  group: demo
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the demo
+    if: github.event.repository.has_pages && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the whole history, for the personal data check
+      - name: Check that no personal or secret data is in the files or the history
+        run: python3 tools/check-personal-data.py
+      - name: Build the demo
+        run: python3 tools/build-demo.py demo-site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: demo-site
+
+  publish:
+    name: Publish the demo
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write      # to publish the site
+      id-token: write   # to prove to GitHub Pages which workflow this is
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

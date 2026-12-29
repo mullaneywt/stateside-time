@@ -16,6 +16,9 @@ services:
       # Where the page takes its time from: local (only this server), internet, or auto.
       # Empty leaves the choice to the time-source line in index.html, which says auto.
       TIME_SOURCE: ${TIME_SOURCE:-}
+      # "no" turns off the page's Time source view and the figures behind it (/api/status).
+      # With TIME_SOURCE=internet they are always off, since that time isn't this machine's.
+      STATUS_PAGE: ${STATUS_PAGE:-yes}
       # "yes" keeps the GPS receiver's position off the page's Time source view, leaves out
       # satellite numbers and makes their directions approximate. "all" removes everything
       # about the satellites as well.
