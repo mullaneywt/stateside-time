@@ -56,30 +56,40 @@ try {
 /* ---------- Colors and theme ----------
    Light values are the default. Dark values apply when the user picks Dark
    (data-theme="dark" on <html>) or when the device prefers dark and the user
-   has not picked Light. The two dark rules must stay identical. */
+   has not picked Light. The two dark rules must stay identical.
+
+   The light background is a mid gray-blue on purpose: near-white was painfully bright.
+   When changing it, keep text and muted text at a contrast of 4.5 or more against both
+   the background and the home highlight. */
 :root {
   color-scheme: light dark;
-  --page-background: #f3f6fa;
+  --page-background: #cbd2dd;
   --text: #141c38;
-  --muted-text: #505a78;
-  --divider: #cdd5e2;
-  --accent: #d42f18;          /* the red of the current page marker and "now" line */
-  --home-highlight: #e2eaf5;  /* behind the row for the user's own zone */
-  --focus-ring: #1f4fd0;
-  /* One color per U.S. time zone, used on the map and its list */
-  --pacific: #8fbfe0; --mountain: #b5d6c4; --arizona: #f2c08a; --central: #f3dc97; --eastern: #efa994;
-  --alaska: #a9b6e3; --aleutian: #c9b3dd; --hawaii: #84cdc6; --samoa: #dcb4c6; --chamorro: #c3cf8f; --atlantic: #e3bd9f;
+  --muted-text: #424b67;
+  --divider: #a9b3c5;
+  --accent: #b3240f;          /* the red of the current page marker and "now" line */
+  --home-highlight: #bac5d6;  /* behind the row for the user's own zone */
+  --focus-ring: #1a45b8;
+  /* One color per U.S. time zone, used on the map and its list: Pacific blue, Mountain red,
+     Central yellow, Eastern green. Arizona sits inside Mountain, so it is much lighter as well
+     as more orange, which keeps the two apart for color-blind readers. */
+  --pacific: #7ca6c3; --mountain: #cf8073; --arizona: #e6b47c; --central: #d9c578; --eastern: #86b48c;
+  --alaska: #939ec5; --aleutian: #af9cc0; --hawaii: #73b2ac; --samoa: #bf9dac; --chamorro: #aab47c; --atlantic: #c5a48a;
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] {
   color-scheme: dark;
   --page-background: #10152a; --text: #eef2fb; --muted-text: #a7b1cc; --divider: #303a5c;
   --accent: #ff6a50; --home-highlight: #1c2544; --focus-ring: #9dbcff;
+  --pacific: #8fbfe0; --mountain: #ec9486; --arizona: #fad0a0; --central: #f3dc8a; --eastern: #9acfa1;
+  --alaska: #a9b6e3; --aleutian: #c9b3dd; --hawaii: #84cdc6; --samoa: #dcb4c6; --chamorro: #c3cf8f; --atlantic: #e3bd9f;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme=light]) {
     --page-background: #10152a; --text: #eef2fb; --muted-text: #a7b1cc; --divider: #303a5c;
     --accent: #ff6a50; --home-highlight: #1c2544; --focus-ring: #9dbcff;
+    --pacific: #8fbfe0; --mountain: #ec9486; --arizona: #fad0a0; --central: #f3dc8a; --eastern: #9acfa1;
+    --alaska: #a9b6e3; --aleutian: #c9b3dd; --hawaii: #84cdc6; --samoa: #dcb4c6; --chamorro: #c3cf8f; --atlantic: #e3bd9f;
   }
 }
 
