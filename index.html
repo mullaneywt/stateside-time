@@ -665,6 +665,14 @@ function getFormatter(timeZone, cacheKey, options) {
   return formatterCache.get(key);
 }
 
+/** The name this browser itself uses for a time zone. Zones get renamed (Asia/Calcutta became
+    Asia/Kolkata, Europe/Kiev became Europe/Kyiv), and Chrome still reports the device's zone
+    under the old name. So a zone from our data is compared with the device's only after going
+    through this. An unknown zone comes back unchanged. */
+function browserNameForZone(timeZone) {
+  try { return getFormatter(timeZone, 'name', {}).resolvedOptions().timeZone; } catch { return timeZone; }
+}
+
 /** Local time minus UTC in `timeZone` at the moment `atMs`, in milliseconds.
     Works by asking what the wall clock reads there, then treating that reading as if it were UTC. */
 function utcOffsetMs(timeZone, atMs) {
@@ -760,11 +768,17 @@ async function timedFetch(url, parseReply) {
   }
 }
 
+/** Whether a time, in milliseconds since 1970, lies between the years 2001 and 2096. A server
+    that says otherwise is not believed, or the page would show a date decades away. */
+const isPlausibleTime = value => Number.isFinite(value) && value > 1e12 && value < 4e12;
+
 /** One reading from Cloudflare: { sentAt, receivedAt, serverSecondMs }. */
 const sampleInternet = () => timedFetch(INTERNET_TIME_URL, text => {
   const match = /^ts=(\d+)/m.exec(text); // a line like "ts=1798483664.848"; only whole seconds are used
   if (!match) throw new Error('No timestamp in reply');
-  return { serverSecondMs: +match[1] * SECOND };
+  const serverSecondMs = +match[1] * SECOND;
+  if (!isPlausibleTime(serverSecondMs)) throw new Error('Time server sent nonsense');
+  return { serverSecondMs };
 });
 
 /** One reading from the local server: { sentAt, receivedAt, status }.
@@ -775,7 +789,6 @@ const sampleLocal = () => timedFetch(LOCAL_TIME_URL, text => {
   try { reply = JSON.parse(text); } catch {}
   // A plain web server answers api/time with an error page. Code 404 here means "not a time server".
   if (!reply || typeof reply !== 'object' || !('received' in reply)) throw Object.assign(new Error('Not a time server'), { code: 404 });
-  const isPlausibleTime = value => Number.isFinite(value) && value > 1e12 && value < 4e12; // milliseconds: years 2001 to 2096
   if (!isPlausibleTime(reply.received) || !isPlausibleTime(reply.sent) || reply.sent < reply.received) throw new Error('Time server sent nonsense');
   return { status: {
     received: reply.received,   // server's clock when the request arrived
@@ -917,7 +930,7 @@ function reportVerdict(quiet) {
     if (size < CLOSE_ENOUGH_MS || size <= uncertaintyMs) { // closer than anyone would notice, or than we can measure
       kind = 'right';
       verdict = uncertaintyMs < 250 ? 'Your device clock is right.' : 'Your device clock is right, as far as this check can tell.';
-    } else if (size < MINUTE) {
+    } else if (size < MINUTE - 50) { // from 59.95 seconds the figure below would round to "60.0 seconds"
       kind = direction + (size < SECOND ? ' a little' : ' seconds');
       verdict = `Your device clock is ${(size / SECOND).toFixed(size < 995 ? 2 : 1)} seconds ${direction}.`;
     } else if (size < 2 * HOUR) {
@@ -1128,6 +1141,8 @@ function drawDaylightStrip(row, atMs) {
     const text = hour === 0 ? getFormatter(place.timeZone, 'weekday', { weekday: 'short' }).format(moment) // midnight shows the new day's name
       : use24Hour ? String(hour).padStart(2, '0') + ':00'
       : hour === 12 ? 'Noon' : hour % 12 + (hour < 12 ? ' AM' : ' PM');
+    // Where the clocks go back at midnight (Cuba, the Azores) the same hour comes twice: label the first
+    if (labels.length && labels.at(-1).textContent === text) continue;
     const label = makeElement('i', '', text);
     label.style.left = percentAcross + '%';
     // Dark text on a light chip by day, the reverse by night. Judged a little to the
@@ -1493,7 +1508,7 @@ function rebuildWorldLists() {
   myPlaces.sort((a, b) => compareByLocalTime(a, b, atMs));
   // "You": the user's U.S. zone if it is listed, otherwise any place in the device's own time zone
   homePlace = myPlaces.find(place => place.city && deviceUsZone && place.timeZone === deviceUsZone.timeZone)
-    || myPlaces.find(place => place.timeZone === deviceTimeZone) || null;
+    || myPlaces.find(place => browserNameForZone(place.timeZone) === deviceTimeZone) || null;
 
   myPlaceItems = myPlaces.map(place => {
     const listItem = makeElement('li', isHome(place) ? 'home' : ''), textColumn = makeElement('div', 'place-text'), heading = makeElement('h3');
@@ -2183,7 +2198,8 @@ function formatAge(seconds) {
 }
 
 /** A number with at most `decimals` decimal places, or the "no value" dash. */
-const formatNumber = (value, decimals = 0) => value === null ? NO_VALUE : value.toLocaleString('en-US', { maximumFractionDigits: decimals });
+const formatNumber = (value, decimals = 0) => value === null ? NO_VALUE
+  : value.toLocaleString('en-US', { maximumFractionDigits: decimals }).replace(/^-0$/, '0'); // -0.4 rounds to "-0"
 
 /** Fills a <dl> from a list of [term, value] pairs. */
 function fillFacts(list, facts) {

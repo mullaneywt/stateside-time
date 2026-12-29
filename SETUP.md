@@ -140,10 +140,12 @@ On the Pi, set this to `local`:
   `sudo systemctl restart stateside-time`.
 
 If it isn't set, the `time-source` line near the top of `index.html` decides, and that says
-`auto`. A value the server doesn't recognize counts as `local`. With `auto`, a browser that can't get an answer from the
-Pi asks Cloudflare instead, which tells an outside company the page is in use and can show
-internet time when you meant GPS time. With `local`, the page says it couldn't reach the
-server and keeps the last good reading.
+`auto`. A value the server doesn't recognize counts as `local`. With `auto`, the page asks
+Cloudflare when what delivered it has no time to offer: a plain web server, a copy opened as a
+file, or a Pi whose answer it can't make sense of. That tells an outside company the page is in
+use and can show internet time when you meant GPS time. A Pi that simply stops answering is not
+replaced by Cloudflare, with either setting: the page says it couldn't reach the server and
+keeps the last good reading. `local` makes sure Cloudflare is never asked at all.
 
 Check what the server reports at `http://<pi address>:8080/api/time`.
 

@@ -585,8 +585,11 @@ def source_details(tracking_line):
 # ---------- 5. Handler ----------
 
 def chosen_names(setting):
-    """Returns the names in an ALLOWED_NAMES value, which are separated by commas or spaces."""
-    return frozenset(name.rstrip(".").lower() for name in re.split(r"[,\s]+", setting) if name.strip("."))
+    """Returns the names in an ALLOWED_NAMES value, which are separated by commas or spaces.
+    A port written after a name ("pi.example.com:8080") is dropped: names are allowed, whatever
+    the port, and with the port left on the name would never match."""
+    names = (re.sub(r":\d*$", "", name).rstrip(".").lower() for name in re.split(r"[,\s]+", setting))
+    return frozenset(name for name in names if name)
 
 
 # What a Host header may look like: an IPv6 address in square brackets or a plain name or IPv4
@@ -858,8 +861,9 @@ def main():
     parser.add_argument("--time-source", choices=TIME_SOURCES,
                     default=chosen_time_source(os.environ.get("TIME_SOURCE", "")),
                     help="where the page takes its time from. local: only this server. internet: only Cloudflare. "
-                         "auto: this server, or Cloudflare if it can't be reached. Without this, the page's own "
-                         "setting applies. TIME_SOURCE in the environment does the same")
+                         "auto: this server, or Cloudflare if the page came from somewhere with no time to "
+                         "offer. Without this, the page's own setting applies. TIME_SOURCE in the environment "
+                         "does the same")
     parser.add_argument("--hide-position", nargs="?", choices=(HIDE_NOTHING, BLUR_SATELLITES, HIDE_SATELLITES),
                     const=BLUR_SATELLITES, default=chosen_privacy_level(os.environ.get("HIDE_POSITION", "")),
                     help="yes (or no value): never send the GPS receiver's position to the page, leave out "
