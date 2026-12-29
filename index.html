@@ -425,7 +425,7 @@ tbody th { font-weight: 700; }
     </div>
     <div class="table-scroller" id="satellite-scroller" tabindex="0" role="region" aria-label="Satellites in view">
       <table id="satellite-table">
-        <thead><tr><th scope="col">Satellite</th><th scope="col">Used for fix</th><th scope="col">Height above horizon</th><th scope="col">Compass bearing</th><th scope="col">Signal</th></tr></thead>
+        <thead><tr><th scope="col">Satellite</th><th scope="col">Used for fix</th><th scope="col">Height above horizon</th><th scope="col">Compass bearing</th><th scope="col">Signal to noise (C/N₀)</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -1987,8 +1987,9 @@ function drawSkyPlot(satellites) {
   plot.setAttribute('aria-label', `Plot of the sky showing ${placed.length} satellite${placed.length === 1 ? '' : 's'}, ${usedCount} used for the fix. The table below lists them.`);
 }
 
-/** A satellite's signal strength in words as well as dB-Hz, because the figure alone means
-    little: under open sky most are about 35 to 50, and indoors about 15 to 30. */
+/** A satellite's signal-to-noise figure, with a word for how good it is. The figure is C/N₀:
+    the signal's power against the noise in each hertz of bandwidth, which is why its unit is
+    dB-Hz and not dB. Under open sky most are about 35 to 50. */
 function describeSignal(signal) {
   if (!signal) return 'Not heard'; // gpsd gives 0 for a satellite it expects but can't hear
   const strength = signal >= 40 ? 'strong' : signal >= 30 ? 'fair' : signal >= 20 ? 'weak' : 'very weak';
@@ -2006,7 +2007,7 @@ function showGpsDetails(gps) {
     number: numberOrNull(satellite.number),
     elevation: numberOrNull(satellite.elevation),  // degrees above the horizon
     azimuth: numberOrNull(satellite.azimuth),      // degrees clockwise from north
-    signal: numberOrNull(satellite.signal),        // strength in dB-Hz
+    signal: numberOrNull(satellite.signal),        // signal to noise (C/N₀) in dB-Hz
     used: satellite.used === true,
   }));
   // Used ones first, then by system and number
