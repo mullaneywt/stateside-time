@@ -383,7 +383,7 @@ tbody th { font-weight: 700; }
       <div class="map-layout world-layout">
         <div class="globe-panel">
           <canvas id="globe" tabindex="0" role="img" aria-label="Globe showing your places and where it is day or night. Arrow keys turn it."></canvas>
-          <p class="map-note">Drag to turn the globe, or choose a place to bring it to the front.</p>
+          <p class="map-note">Drag to turn the globe, or choose a place to bring it to the front. Tags have a gold edge by day and a blue one by night. Your own time zone’s tag is white.</p>
         </div>
         <div>
           <!-- Search box with a drop-down of matches (the ARIA "combobox" pattern) -->
@@ -1780,7 +1780,13 @@ function drawGlobe() {
   drawPlaceLabels(atMs, width, height);
 }
 
-/** Draws a red dot for each of the user's places on the near side, and beside it a box
+// The labels' colors. The strip down a label's left edge, and the place's dot, are gold
+// where it is day and blue where it is night. The user's own place has a white label.
+const DAY_COLOR = '#ffc861', NIGHT_COLOR = '#8fb4ff';
+const LABEL_COLORS = { box: 'rgba(12, 20, 46, .84)', name: '#b9c8f2', time: '#fff' };
+const HOME_LABEL_COLORS = { box: '#fff', name: '#4a567c', time: '#141c38' };
+
+/** Draws a dot for each of the user's places on the near side, and beside it a label
     with the name and time wherever there is room. */
 function drawPlaceLabels(atMs, width, height) {
   const viewCenter = [-globeRotation[0], -globeRotation[1]];
@@ -1792,17 +1798,24 @@ function drawPlaceLabels(atMs, width, height) {
   for (const { xy: [x, y] } of visible) occupied.push([x - 5, y - 5, 10, 10]); // no label may cover any dot
 
   for (const { place, xy: [x, y], isHome: home } of visible) {
-    // The dot
-    globePen.beginPath(); globePen.arc(x, y, 4.5, 0, 2 * Math.PI);
-    globePen.fillStyle = '#e0371f'; globePen.fill();
-    globePen.strokeStyle = '#fff'; globePen.lineWidth = 1.5; globePen.stroke();
+    const isDaytime = sunAltitude(atMs, place.latitude, place.longitude) > SUNRISE_ALTITUDE;
+    const dayOrNightColor = isDaytime ? DAY_COLOR : NIGHT_COLOR;
+
+    // The dot, a little larger for the user's own place
+    globePen.beginPath(); globePen.arc(x, y, home ? 5 : 4, 0, 2 * Math.PI);
+    globePen.fillStyle = dayOrNightColor; globePen.fill();
+    globePen.strokeStyle = '#fff'; globePen.lineWidth = home ? 2 : 1.3; globePen.stroke();
 
     // The label's text: the name, and the time without seconds ("6:40 PM")
     const [digits, amPm] = clockText(offsetByPlace.get(place) ?? utcOffsetMs(place.timeZone, atMs), atMs);
     const timeText = digits.slice(0, -3) + (amPm && ' ' + amPm);
-    globePen.font = `13px ${LABEL_FONT}`; const nameWidth = globePen.measureText(place.name).width;
-    globePen.font = `700 15px ${LABEL_FONT}`; const timeWidth = globePen.measureText(timeText).width;
-    const boxWidth = Math.max(nameWidth, timeWidth) + 14, boxHeight = 38;
+    const nameText = place.name.toUpperCase();
+    const nameFont = `600 10px ${LABEL_FONT}`, timeFont = `600 15px ${LABEL_FONT}`;
+    globePen.letterSpacing = '1px'; // small capitals read better spaced out; older browsers ignore this
+    globePen.font = nameFont; const nameWidth = globePen.measureText(nameText).width;
+    globePen.letterSpacing = '0px';
+    globePen.font = timeFont; const timeWidth = globePen.measureText(timeText).width;
+    const boxWidth = Math.max(nameWidth, timeWidth) + 22, boxHeight = 38;
 
     // Try eight positions round the dot (right, left, above, below, then the four corners)
     // and take the first that is on the canvas and touches nothing. If none is free, the
@@ -1820,12 +1833,25 @@ function drawPlaceLabels(atMs, width, height) {
     occupied.push(box);
 
     const [boxLeft, boxTop] = box;
+    const colors = home ? HOME_LABEL_COLORS : LABEL_COLORS;
+    globePen.save();
     globePen.beginPath();
-    if (globePen.roundRect) globePen.roundRect(...box, 4); else globePen.rect(...box); // older browsers lack roundRect
-    globePen.fillStyle = home ? '#141c38' : '#fff'; globePen.fill();                    // the user's own place is dark with light text
-    globePen.fillStyle = home ? '#fff' : '#141c38'; globePen.textAlign = 'center';
-    globePen.font = `13px ${LABEL_FONT}`; globePen.fillText(place.name, boxLeft + boxWidth / 2, boxTop + 15);
-    globePen.font = `700 15px ${LABEL_FONT}`; globePen.fillText(timeText, boxLeft + boxWidth / 2, boxTop + 31);
+    if (globePen.roundRect) globePen.roundRect(...box, 5); else globePen.rect(...box); // older browsers lack roundRect
+    // The box, with a soft shadow to lift it off the picture. Shadows are measured in real pixels.
+    globePen.shadowColor = 'rgba(0, 6, 24, .4)';
+    globePen.shadowBlur = 7 * devicePixelRatio; globePen.shadowOffsetY = 2 * devicePixelRatio;
+    globePen.fillStyle = colors.box; globePen.fill();
+    globePen.shadowColor = 'transparent';
+    // The day or night strip, cut to the box's rounded corners
+    globePen.clip();
+    globePen.fillStyle = dayOrNightColor; globePen.fillRect(boxLeft, boxTop, 4, boxHeight);
+    globePen.restore();
+
+    globePen.textAlign = 'left';
+    globePen.letterSpacing = '1px';
+    globePen.font = nameFont; globePen.fillStyle = colors.name; globePen.fillText(nameText, boxLeft + 12, boxTop + 14);
+    globePen.letterSpacing = '0px';
+    globePen.font = timeFont; globePen.fillStyle = colors.time; globePen.fillText(timeText, boxLeft + 12, boxTop + 31);
   }
 }
 
