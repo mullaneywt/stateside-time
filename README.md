@@ -12,6 +12,7 @@ off it is.
 - `Dockerfile`, `compose.yaml` and `Caddyfile` run it in Docker, with HTTPS as an option.
   `stateside-time-status.service` passes the host's chrony status to the container.
 - `SETUP.md` is the Raspberry Pi guide.
+- `tools/check-personal-data.py` checks the files and the history for personal data, passwords and keys.
 - `tools/pi-check.sh` reports what a Pi has installed and how its clock is set up. It only reads.
 - `tools/capture-time-source.sh` collects what chrony, gpsd and the page report on a Pi, with
   the position and network addresses replaced, for checking the Time source page.

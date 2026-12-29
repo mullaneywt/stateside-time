@@ -6,8 +6,9 @@
 #
 # Run it in the stateside-time folder. PORT is the page's port, 8080 unless you chose another
 #
-# The position, height, satellite directions and network addresses are replaced with
-# made-up values. A position of exactly 0 stays, because it is a fault worth seeing.
+# The position, height, precision figures, satellite numbers and directions, and network
+# addresses are replaced with made-up values, because each of them says something about where
+# the receiver is. A position of exactly 0 stays, because it is a fault worth seeing.
 {
   echo "== versions"; grep PRETTY /etc/os-release; python3 -V; chronyc -v; gpspipe -V
   echo "== code"; git log -1 --oneline
@@ -18,7 +19,10 @@
   echo "== gps direct"; timeout 6 gpspipe -w -n 12
   echo "== page"; curl -sS -m 5 "http://127.0.0.1:${1:-8080}/api/status"; echo
 } 2>&1 | sed -E '
-  s/"(el|az|elevation|azimuth)":( ?)[1-9][^,}]*/"\1":\245.0/g
+  s/"(el|az|elevation|azimuth)":( ?)-?[0-9.]*[1-9][0-9.]*/"\1":\245.0/g
+  s/"(PRN|svid|number)":( ?)[0-9]+/"\1":\21/g
+  s/"([a-z]dop|horizontalDilution|positionDilution)":( ?)[0-9.]+/"\1":\21.0/g
+  s/"(ep[a-z]|sep|ecef[pv]Acc|horizontalErrorMeters)":( ?-?)[0-9.]+/"\1":\21.0/g
   s/"lat":-?[0-9.]*[1-9][0-9.]*/"lat":12.5/g
   s/"lon":-?[0-9.]*[1-9][0-9.]*/"lon":-45.25/g
   s/"(alt[A-Za-z]*|ecef[xyz]|ecefv[xyz]|geoidSep|magvar|magtrack)":[^,}]+/"\1":1.0/g
