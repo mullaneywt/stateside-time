@@ -140,3 +140,5 @@ history.
 - The owner uses the page on a real Android phone (Chrome, 360 CSS pixels wide, 2026-12-29).
   Phone layout changes are otherwise checked only in desktop Chromium imitating phones
   320 to 412 pixels wide. No iPhone, and no sleep/wake test on a real phone.
+- The home screen icon (`apple-touch-icon`, a picture held in the page itself) has not been tried
+  by adding the page to a real phone's home screen.
