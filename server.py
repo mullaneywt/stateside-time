@@ -442,22 +442,20 @@ def gps_details(text):
 
     has_fix = fix.get("mode") in (2, 3)
     position, horizontal_error = fix_position(fix) if has_fix else (None, None)
-    time_error = clean_number(fix.get("ept"), 0, 1e6)
     # "dilution of precision": how well spread the satellites are. Lower is better; under 2 is good.
     horizontal_dilution = clean_number(precision.get("hdop"), 0, 100)
     position_dilution = clean_number(precision.get("pdop"), 0, 100)
     if HIDE_POSITION:
         # These are worked out from the satellites' exact directions, so exact figures would
-        # help undo the approximate ones. The page shows only the two that are kept.
+        # help undo the approximate ones. The page shows only the one that is kept.
         horizontal_error = position_dilution = None
         if horizontal_dilution is not None:
             horizontal_dilution = math.ceil(horizontal_dilution)
-        if time_error is not None:
-            time_error = float(f"{time_error:.0e}")  # one significant figure
     return {
         "fix": FIX_KINDS.get(fix.get("mode")),
+        # gpsd's own estimate of the time error ("ept") is left out: gpsd 3.22 gives a fixed
+        # 0.005 s when the receiver supplies none, which says nothing about this receiver.
         "time": clean_text(fix.get("time", ""), 30) or None,
-        "timeErrorSeconds": time_error,
         "horizontalErrorMeters": horizontal_error,
         "horizontalDilution": horizontal_dilution,
         "positionDilution": position_dilution,

@@ -2062,7 +2062,6 @@ function showGpsDetails(gps) {
     ...(hasPosition && accuracy !== null ? [['Position good to about', `${formatNumber(accuracy, 1)} m`]] : []),
     // "HDOP": how well spread the satellites are across the sky
     ['Satellite spread (HDOP)', dilution === null ? NO_VALUE : `${formatNumber(dilution, 1)}, ${dilution <= 2 ? 'good' : dilution <= 5 ? 'fair' : 'poor'}`],
-    ['GPS time good to about', formatDuration(numberOrNull(gps.timeErrorSeconds))],
   ]);
 
   // Set on the server, and only when it hides the position

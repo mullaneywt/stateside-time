@@ -168,8 +168,8 @@ class GpsOutput(unittest.TestCase):
                          {(None, None)})
 
     def test_hidden_position_coarsens_figures_worked_out_from_directions(self):
-        details = self.hidden_details(changed_gps_reports({"lat": -33.5, "lon": 20.25, "eph": 4.5, "ept": 0.0123}))
-        self.assertEqual((details["horizontalDilution"], details["timeErrorSeconds"]), (3, 0.01))
+        details = self.hidden_details(changed_gps_reports({"lat": -33.5, "lon": 20.25, "eph": 4.5}))
+        self.assertEqual(details["horizontalDilution"], 3)
         self.assertIsNone(details["positionDilution"])
         self.assertIsNone(details["horizontalErrorMeters"])
 
