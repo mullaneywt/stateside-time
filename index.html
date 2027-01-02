@@ -298,6 +298,15 @@ abbr { text-decoration: none; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin: 0; }
 .facts dt { color: var(--muted-text); }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+/* Some facts can be explained: the term is a button with a "?" that opens a short explanation
+   under its row. The padding fills the gaps between rows, which makes the button easier to
+   tap, and the matching margins stop it from adding height. */
+.facts dt button { border: 0; padding: 3px 0; margin-block: -3px; text-align: left; }
+.facts dt button:hover { background: none; color: var(--text); }
+.facts .explain-mark { display: inline-block; width: 1.5em; margin-left: 4px; border: 1px solid currentColor; border-radius: 50%; font-size: .75rem; line-height: calc(1.5em - 2px); text-align: center; vertical-align: 1px; }
+.facts button[aria-expanded="true"] .explain-mark { background: var(--text); border-color: var(--text); color: var(--page-background); }
+.facts .plain-version { display: block; color: var(--muted-text); font-size: .875rem; } /* the same value in everyday units */
+.facts .explanation { grid-column: 1 / -1; max-width: 65ch; margin-bottom: 8px; padding-left: 12px; border-left: 3px solid var(--divider); }
 
 /* Tables scroll sideways inside their own box on a narrow screen, so the page never does */
 .table-scroller { overflow-x: auto; margin-top: 18px; }
@@ -2250,6 +2259,55 @@ function fillFacts(list, facts) {
   list.replaceChildren(...facts.flatMap(([term, value]) => [makeElement('dt', '', term), makeElement('dd', '', value)]));
 }
 
+/** Fills a <dl> whose terms can be tapped for an explanation. `facts` is a list of
+    { term, value, plainVersion, explanation }; plainVersion is optional, and says the value
+    again in everyday units. The same terms must be given every time: the rows are built once
+    and after that only the values change, so that a refresh doesn't close an explanation
+    someone is reading or take the keyboard focus away. */
+function fillExplainedFacts(list, facts) {
+  if (!list.firstChild) list.append(...facts.flatMap(buildExplainedFact));
+  const valueCells = list.querySelectorAll('.fact-value');
+  facts.forEach(({ value, plainVersion = '' }, index) => {
+    const [valueText, plainVersionText] = valueCells[index].children;
+    setText(valueText, value);
+    setText(plainVersionText, plainVersion);
+  });
+}
+
+/** Builds one row of such a list: the term as a button, its value (filled in later), and
+    the explanation, closed to begin with. */
+function buildExplainedFact({ term, explanation }) {
+  const termCell = makeElement('dt'), toggle = makeElement('button', '', term), questionMark = makeElement('span', 'explain-mark', '?');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-expanded', 'false');
+  questionMark.setAttribute('aria-hidden', 'true'); // screen readers hear "collapsed" or "expanded" instead
+  toggle.append(questionMark);
+  termCell.append(toggle);
+
+  const valueCell = makeElement('dd', 'fact-value');
+  valueCell.append(makeElement('span'), makeElement('span', 'plain-version'));
+
+  const explanationCell = makeElement('dd', 'explanation', explanation);
+  explanationCell.hidden = true;
+  toggle.addEventListener('click', () => {
+    explanationCell.hidden = !explanationCell.hidden;
+    toggle.setAttribute('aria-expanded', !explanationCell.hidden);
+  });
+  return [termCell, valueCell, explanationCell];
+}
+
+/** What a clock's rate error adds up to, in everyday units: 8.178 parts per million is
+    "gains about 4.9 seconds a week if left alone". Uses the shortest period in which the
+    error reaches a whole second, or a year if it never does. */
+function describeDrift(partsPerMillion) {
+  const secondsPerDay = Math.abs(partsPerMillion) * 86400 / 1e6;
+  const periods = [['day', 1], ['week', 7], ['month', 30], ['year', 365]];
+  const [period, days] = periods.find(([, days]) => secondsPerDay * days >= 1) || periods.at(-1);
+  const seconds = formatNumber(secondsPerDay * days, 1);
+  if (seconds === '0') return `gains or loses less than 0.1 seconds a ${period} if left alone`;
+  return `${partsPerMillion < 0 ? 'loses' : 'gains'} about ${seconds} ${seconds === '1' ? 'second' : 'seconds'} a ${period} if left alone`;
+}
+
 /** Fills a table's body. `rows` is a list of rows, each a list of cell texts; the
     first cell of each row is its heading. */
 function fillTable(table, rows) {
@@ -2443,17 +2501,54 @@ function showChronyDetails(tracking, sources) {
     // a negative frequency means the machine's crystal runs slow.
     const offset = numberOrNull(tracking.systemOffsetSeconds), frequency = numberOrNull(tracking.frequencyPpm);
     const skew = numberOrNull(tracking.skewPpm), updateInterval = numberOrNull(tracking.updateIntervalSeconds);
-    fillFacts(byId('chrony-facts'), [
-      ['Following', plainText(tracking.referenceName) || 'Nothing'],
-      ['Stratum', formatNumber(numberOrNull(tracking.stratum))],
-      ['Clock is now', offset === null ? NO_VALUE : offset === 0 ? 'exactly on time' : `${formatDuration(Math.abs(offset))} ${offset > 0 ? 'slow' : 'fast'}, being corrected`],
-      ['Usually within', formatDuration(numberOrNull(tracking.rmsOffsetSeconds))],
-      ['Last corrected', formatAge(numberOrNull(tracking.secondsSinceUpdate)) + (updateInterval === null ? '' : `, every ${formatNumber(updateInterval)} s`)],
-      ['Crystal runs', frequency === null ? NO_VALUE
-        : `${formatNumber(Math.abs(frequency), 3)} ppm ${frequency < 0 ? 'slow' : 'fast'}` + (skew === null ? '' : `, known to ${formatNumber(skew, 3)} ppm`)],
-      ['Delay to the source', formatDuration(numberOrNull(tracking.rootDelaySeconds))],
-      ['Uncertainty built up', formatDuration(numberOrNull(tracking.rootDispersionSeconds))],
-      ['Leap second status', plainText(tracking.leapStatus) || NO_VALUE],
+    fillExplainedFacts(byId('chrony-facts'), [
+      {
+        term: 'Following',
+        value: plainText(tracking.referenceName) || 'Nothing',
+        explanation: 'The time source the clock is being set by now, such as a GPS receiver (often named PPS or GPS) or a time server on the internet.',
+      },
+      {
+        term: 'Stratum',
+        value: formatNumber(numberOrNull(tracking.stratum)),
+        explanation: 'How many steps this clock is from a reference clock such as GPS. 1 means one is attached to this machine. 2 means the time comes from a stratum 1 machine, and so on.',
+      },
+      {
+        term: 'Clock is now',
+        value: offset === null ? NO_VALUE : offset === 0 ? 'exactly on time' : `${formatDuration(Math.abs(offset))} ${offset > 0 ? 'slow' : 'fast'}, being corrected`,
+        explanation: 'How far off chrony estimates the clock is at this moment. It normally fixes this by running the clock very slightly faster or slower, so the time doesn’t jump. 1 ms is a thousandth of a second, 1 µs a millionth and 1 ns a billionth.',
+      },
+      {
+        term: 'Usually within', // chrony's "RMS offset"
+        value: formatDuration(numberOrNull(tracking.rmsOffsetSeconds)),
+        explanation: 'The typical size of the error found at each correction, averaged over a long time. Smaller is better. Single corrections can be larger.',
+      },
+      {
+        term: 'Last corrected',
+        value: formatAge(numberOrNull(tracking.secondsSinceUpdate)) + (updateInterval === null ? '' : `, every ${formatNumber(updateInterval)} s`),
+        explanation: 'How long ago chrony last used a measurement from its source, and the time between the last two.',
+      },
+      {
+        term: 'Crystal runs', // chrony's "frequency" and "skew"
+        value: frequency === null ? NO_VALUE
+          : `${formatNumber(Math.abs(frequency), 3)} ppm ${frequency < 0 ? 'slow' : 'fast'}` + (skew === null ? '' : `, known to ${formatNumber(skew, 3)} ppm`),
+        plainVersion: frequency === null ? '' : describeDrift(frequency),
+        explanation: 'This machine counts time by the ticks of a small quartz crystal, and no crystal ticks at exactly the right speed. This is how wrong it would run by itself. chrony has measured it and cancels it out all the time, so it is not an error in the time you see. “Known to” is how closely chrony has measured it. 1 ppm (part per million) is about 0.6 seconds a week.',
+      },
+      {
+        term: 'Delay to the source', // chrony's "root delay"
+        value: formatDuration(numberOrNull(tracking.rootDelaySeconds)),
+        explanation: 'How long a message takes to travel over the network to the machine with the reference clock and back. Almost nothing when the reference clock is attached to this machine, and usually some milliseconds over the internet.',
+      },
+      {
+        term: 'Uncertainty built up', // chrony's "root dispersion"
+        value: formatDuration(numberOrNull(tracking.rootDispersionSeconds)),
+        explanation: 'An allowance for small errors that add up between the reference clock and this one. It grows while chrony waits for the next measurement and shrinks after a good one.',
+      },
+      {
+        term: 'Leap second status',
+        value: plainText(tracking.leapStatus) || NO_VALUE,
+        explanation: 'Whether a second is about to be added to or removed from the world’s clocks, to keep them in step with the Earth’s rotation. “Normal” means no change is due. “Not synchronised” means the clock isn’t set by any source now.',
+      },
     ]);
   }
 

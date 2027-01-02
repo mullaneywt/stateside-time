@@ -59,6 +59,7 @@ When the Pi is giving the time, the page gains a "Time source" link. It shows wh
 chrony reports (what the clock follows, how far off it is, every source it watches) and,
 with a GPS receiver, the fix, the position and a plot of the satellites overhead.
 
+- Under "Clock, as kept by chrony", tap an item's name to see what it means.
 - The GPS part needs gpsd running and its `gpspipe` tool: `sudo apt install gpsd-clients`.
   Without it the chrony part still works.
 - "Signal to noise (C/N₀)" compares each satellite's signal with the noise in one hertz of
